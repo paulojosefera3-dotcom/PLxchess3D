@@ -110,7 +110,7 @@ export const useGameStore = create<GameStore>((set, get) => {
               set((current) => ({ combat: combatReducer(current.combat, { type: 'CLASH_DONE' }) }));
               if (get().combat.stage === 'COMBAT_RESOLUTION') enterResolution();
             }
-          }, COMBAT_ARCHETYPES[attacker.type].durationMs + COMBAT_ARCHETYPES[attacker.type].hitstopMs);
+          }, COMBAT_ARCHETYPES[attacker.type].durationMs + COMBAT_ARCHETYPES[attacker.type].hitstopMs * (COMBAT_ARCHETYPES[attacker.type].impactMarkersMs?.length ?? 1));
         }, introMs);
       } else if (afterMove.combat.stage === 'COMBAT_RESOLUTION') enterResolution();
       else {
