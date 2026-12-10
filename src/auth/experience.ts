@@ -1,27 +1,27 @@
 export const CHESS_EXPERIENCE_LEVELS = [
   {
     id: 'beginner',
-    label: 'Estou começando',
-    description: 'Ainda estou aprendendo movimentos e regras.',
-    startingRating: 700,
+    label: 'Novo no xadrez',
+    description: 'Quero aprender desde o começo, incluindo movimentos e regras.',
+    startingRating: 400,
   },
   {
     id: 'learning',
-    label: 'Conheço o básico',
-    description: 'Sei jogar uma partida e estou aprendendo táticas.',
-    startingRating: 900,
+    label: 'Iniciante',
+    description: 'Já conheço os movimentos e as regras básicas.',
+    startingRating: 800,
   },
   {
     id: 'regular',
-    label: 'Jogo com frequência',
-    description: 'Já conheço aberturas, táticas e finais comuns.',
+    label: 'Intermediário',
+    description: 'Jogo regularmente e conheço táticas e finais comuns.',
     startingRating: 1200,
   },
   {
     id: 'competitive',
-    label: 'Tenho experiência competitiva',
-    description: 'Jogo em clubes, torneios ou partidas ranqueadas.',
-    startingRating: 1500,
+    label: 'Avançado',
+    description: 'Tenho bastante experiência e jogo partidas competitivas.',
+    startingRating: 1600,
   },
 ] as const;
 

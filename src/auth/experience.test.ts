@@ -3,7 +3,7 @@ import { CHESS_EXPERIENCE_LEVELS, isChessExperienceLevel, startingRatingForExper
 
 describe('starting rating by chess experience', () => {
   it('assigns distinct provisional ratings to the onboarding levels', () => {
-    expect(CHESS_EXPERIENCE_LEVELS.map((level) => startingRatingForExperience(level.id))).toEqual([700, 900, 1200, 1500]);
+    expect(CHESS_EXPERIENCE_LEVELS.map((level) => startingRatingForExperience(level.id))).toEqual([400, 800, 1200, 1600]);
   });
 
   it('accepts only known experience levels from network input', () => {
