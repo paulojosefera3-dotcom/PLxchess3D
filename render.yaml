@@ -13,3 +13,12 @@ services:
         value: production
       - key: CHESSBOUND_DATA_DIR
         value: /tmp/chessbound-accounts
+      - key: MAX_WEBSOCKET_CONNECTIONS
+        value: "250"
+      - key: REQUIRE_DURABLE_ACCOUNT_STORAGE
+        value: "false"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+

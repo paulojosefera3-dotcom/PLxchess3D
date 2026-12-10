@@ -35,11 +35,25 @@ npm run build     # verifica os tipos com tsc e cria dist/
 
 ## Publicação pública
 
-- O arquivo `render.yaml` prepara um único serviço Node no Render. Ele compila o app e serve a interface, a API de saúde e as partidas WebSocket pelo mesmo domínio, sem marca d’água na interface.
+- O arquivo `render.yaml` prepara um único serviço Node no Render. Ele compila o app e serve a interface, a API de saúde e as partidas WebSocket pelo mesmo domínio, sem marca d’água na interface. O WebSocket verifica `Origin`, limita o payload e restringe conexões concorrentes.
+- O GitHub Actions roda `npm test` e `npm run build` em cada push para `main` e pull request antes de uma atualização ser considerada pronta.
 - Publique o código em um repositório **público** do GitHub e conecte-o no Render em **New → Blueprint**. O Render lê `render.yaml`, compila o site e fornece o endereço público `onrender.com` ao concluir a publicação.
 - A configuração usa o plano gratuito para evitar cobranças automáticas. Serviços gratuitos podem suspender após 15 minutos sem atividade e o primeiro acesso após a suspensão pode demorar cerca de um minuto.
-- O armazenamento local desse plano é temporário. Como as contas ficam em arquivo JSON, elas podem ser apagadas quando o serviço reiniciar, suspender ou publicar uma nova versão. Use esta configuração para demonstração; para conservar contas, será necessário ativar um serviço pago com disco persistente em `/var/data` e definir `CHESSBOUND_DATA_DIR=/var/data`.
+- O disco do serviço gratuito é temporário: o arquivo local de contas pode desaparecer em reinício, suspensão ou nova publicação. Para uma demonstração, isso funciona; para manter contas, configure o banco Supabase gratuito seguindo o guia abaixo. O endpoint `/api/health` informa `storage.durable` e `storage.ready`; não divulgue o jogo com contas persistidas apenas no arquivo temporário.
 - A pasta `server/data/` é ignorada pelo Git. Não envie dados locais de contas ao repositório público.
+
+### Banco gratuito para contas
+
+O servidor tem um adaptador PostgreSQL via API REST do Supabase e não precisa de um driver adicional. O banco guarda o registro da conta no servidor; a senha continua como hash scrypt com salt e os tokens persistidos são hashes. O arquivo `server/supabase.sql` cria a tabela privada usada pelo jogo.
+
+1. Crie um projeto no plano Free do Supabase e execute `server/supabase.sql` no SQL Editor.
+2. No Supabase, copie a URL do projeto e a chave secreta `service_role` (ou a chave secreta equivalente da API).
+3. No painel do Render, abra o serviço **plxchess3d-arena → Environment** e cadastre `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`. A chave fica somente no servidor: nunca a coloque no front-end, em variável `VITE_*`, no GitHub ou em uma mensagem.
+4. Defina `REQUIRE_DURABLE_ACCOUNT_STORAGE=true` no Render para impedir que o servidor volte silenciosamente ao arquivo temporário se as variáveis forem removidas. Faça um redeploy e confirme `/api/health`: `storage.provider` deve ser `supabase`, `storage.durable` e `storage.ready` devem ser `true`.
+
+O adaptador grava somente as contas alteradas e carrega o banco no início. Uma indisponibilidade do Supabase impede a inicialização quando ele está configurado, em vez de iniciar com uma base vazia. No plano gratuito atual, o Supabase inclui 500 MB de banco e pode pausar projetos com pouca atividade após sete dias; ele é apropriado para beta/hobby, não oferece backups automáticos do plano pago nem garantia de disponibilidade. A base de contas é privada por RLS e o acesso usa somente a chave do servidor. Revise as cotas e mantenha exportação de backup antes de divulgar amplamente.
+
+O arquivo local é gravado atomicamente e com permissão restrita quando o sistema operacional suporta; essa proteção evita corrupção, mas não transforma o disco efêmero do Render em armazenamento durável. O servidor é de processo único: salas e relógios de partidas ficam na memória e são encerrados quando a instância reinicia. Para manter partidas após reinício ou operar várias instâncias, será necessário migrar salas e estado ao vivo para um coordenador compartilhado (por exemplo, Durable Objects/WebSocket rooms) e não basta aumentar o número de instâncias.
 
 ## Como jogar
 

@@ -33,6 +33,9 @@ button { color: inherit; }
 .arena-area { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 51% 53%, rgba(69,48,58,.36), transparent 67%); }
 .arena-area::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent 69%, rgba(13,13,18,.23)), radial-gradient(ellipse at center, transparent 48%, rgba(9,9,14,.34)); }
 .arena-area canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.scene-loading { width: 100%; height: 100%; display: grid; place-items: center; color: #d0bd98; background: radial-gradient(ellipse at center, #302d2b, #171719 74%); font: 600 14px 'Barlow Condensed',sans-serif; letter-spacing: .08em; }
+.storage-notice { position: fixed; z-index: 30; top: 8px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100vw - 24px)); display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 13px; border: 1px solid #b88458; border-radius: 9px; color: #f5d7a5; background: rgba(43,31,24,.97); box-shadow: 0 10px 32px #0009; font-size: 12px; line-height: 1.4; }
+.storage-notice button { flex: 0 0 28px; width: 28px; height: 28px; border: 0; border-radius: 6px; color: #f5d7a5; background: #ffffff13; font-size: 20px; cursor: pointer; }
 .board-status { position: absolute; z-index: 2; left: 22px; top: 19px; display: flex; align-items: center; gap: 11px; min-height: 50px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 9px; background: rgba(20,20,27,.83); backdrop-filter: blur(12px); box-shadow: 0 12px 30px #08080b55; }
 .board-status strong { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; }
 .turn-orb { width: 21px; height: 21px; display: grid; place-items: center; border: 1px solid #cba46a; border-radius: 50%; background: #e5d0a8; box-shadow: 0 0 17px #e3bb7755; }
@@ -401,3 +404,4 @@ button { color: inherit; }
   .piece-set-preview { align-items: flex-start; flex-direction: column; }
   .piece-set-preview > small { text-align: left; }
 }
+
