@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import type { Group, MeshBasicMaterial, PointLight } from 'three';
+import type { Group, PointLight } from 'three';
 import { useGameStore } from '../store/useGameStore';
 import { useLearningStore } from '../store/useLearningStore';
 import { COMBAT_ARCHETYPES } from '../combat/archetypes';
@@ -16,11 +16,11 @@ export function CombatRig3D() {
   const pieceTheme = useLearningStore((state) => state.pieceTheme);
   const animationLevel = useLearningStore((state) => state.pieceAnimation);
   const reducedMotion = useReducedMotion();
+  const combatAnimationLevel = animationLevel === 'off' || reducedMotion ? 'low' : animationLevel;
   const attacker = combat.attacker;
   const defender = combat.defender;
   const arena = useRef<Group>(null);
   const impactLight = useRef<PointLight>(null);
-  const impactFlash = useRef<MeshBasicMaterial>(null);
   const previousStage = useRef(combat.stage);
   const soundedImpactIndex = useRef(0);
   const archetype = useMemo(() => attacker ? COMBAT_ARCHETYPES[attacker.type] : null, [attacker]);
@@ -35,7 +35,7 @@ export function CombatRig3D() {
       previousStage.current = combat.stage;
       soundedImpactIndex.current = 0;
     }
-    advanceCombatTimeline(combat.stage, reducedMotion ? 0 : delta, archetype?.impactMs ?? 600, archetype?.hitstopMs ?? 100, archetype?.impactMarkersMs);
+    advanceCombatTimeline(combat.stage, delta, archetype?.impactMs ?? 600, archetype?.hitstopMs ?? 100, archetype?.impactMarkersMs);
     const soundTheme = useLearningStore.getState().soundTheme;
     if (combat.stage === 'COMBAT_CLASH' && reducedMotion && soundedImpactIndex.current === 0) {
       soundedImpactIndex.current = 1;
@@ -50,7 +50,6 @@ export function CombatRig3D() {
     if (arena.current && !reducedMotion) arena.current.rotation.y = Math.sin(combatTimeline.elapsedMs * .0016) * .012;
     const flash = combatTimeline.impactTriggered ? Math.max(0, 1 - combatTimeline.impactAgeMs / 330) : 0;
     if (impactLight.current) impactLight.current.intensity = 1.15 + flash * 13;
-    if (impactFlash.current) impactFlash.current.opacity = flash * 0.9;
   });
 
   if (!isCombatCutscene(combat.stage) || !attacker || !defender || !archetype) return null;
@@ -69,18 +68,15 @@ export function CombatRig3D() {
       <mesh position={[-2.91, .012, 0]}><boxGeometry args={[.035, .025, 5.92]} /><meshBasicMaterial color="#c18a37" transparent opacity={.7} /></mesh>
       <mesh position={[2.91, .012, 0]}><boxGeometry args={[.035, .025, 5.92]} /><meshBasicMaterial color="#c18a37" transparent opacity={.7} /></mesh>
     </group>
-    <mesh position={[0.48, 1.03, 0]} rotation={[0, 0, Math.PI / 4]}>
-      <planeGeometry args={[2.8, 2.8]} /><meshBasicMaterial ref={impactFlash} color="#ffe5ab" transparent opacity={0} depthWrite={false} side={2} />
-    </mesh>
     <pointLight ref={impactLight} position={[0.48, 1.18, 0]} color="#ffc45b" intensity={1.15} distance={8} />
     <pointLight position={[-1.7, 2.5, 1.6]} color="#ffc45b" intensity={2.8} distance={7} />
     <pointLight position={[1.75, 2.05, -1]} color="#72dfff" intensity={3} distance={6.5} />
     <group position={[-1.28, 0.03, 0.12]}>
-      <ChessPiece3D piece={attacker} pieceTheme={pieceTheme} animationLevel={reducedMotion ? 'off' : animationLevel} position={[0, 0, 0]} combatRole="attacker" combatStyle={attacker.type} combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} />
+      <ChessPiece3D piece={attacker} pieceTheme={pieceTheme} animationLevel={combatAnimationLevel} position={[0, 0, 0]} combatRole="attacker" combatStyle={attacker.type} combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} combatImpactMarkersMs={archetype.impactMarkersMs} />
     </group>
     <group position={[1.28, 0.03, -0.08]} rotation={[0, Math.PI, 0]}>
-      <ChessPiece3D piece={defender} pieceTheme={pieceTheme} animationLevel={reducedMotion ? 'off' : animationLevel} position={[0, 0, 0]} combatRole="defender" combatStyle={attacker.type} combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} />
+      <ChessPiece3D piece={defender} pieceTheme={pieceTheme} animationLevel={combatAnimationLevel} position={[0, 0, 0]} combatRole="defender" combatStyle={attacker.type} combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} combatImpactMarkersMs={archetype.impactMarkersMs} />
     </group>
-    {!reducedMotion && <group position={[0.48, 0, 0]}><CombatVfx3D kind={archetype.vfx} stage={combat.stage} impactMs={archetype.impactMs} /></group>}
+    {!reducedMotion && <group position={[0.48, 0, 0]}><CombatVfx3D kind={archetype.vfx} stage={combat.stage} impactMs={archetype.impactMs} impactMarkersMs={archetype.impactMarkersMs} /></group>}
   </group>;
 }

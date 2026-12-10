@@ -11,7 +11,13 @@ interface CombatWarrior3DProps {
   style: PieceType;
   stage: CombatStage;
   impactMs: number;
+  impactMarkersMs?: readonly number[];
   animationLevel: 'off' | 'low' | 'medium' | 'high';
+}
+
+interface CombatBonePose {
+  torsoLean: number; torsoYaw: number; rightAngle: number; leftAngle: number;
+  rightLegAngle: number; leftLegAngle: number; headSnap: number; weaponAngle: number; bodyOffsetY: number;
 }
 
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
@@ -24,7 +30,7 @@ const strength = (level: CombatWarrior3DProps['animationLevel']): number => leve
 const scaleFor: Record<PieceType, number> = { p: .9, n: 1, b: .94, r: 1.08, q: .98, k: 1.1 };
 
 /** Stylized, poseable fighters that emerge from the chess pieces during capture cutscenes. */
-export function CombatWarrior3D({ piece, role, style, stage, impactMs, animationLevel }: CombatWarrior3DProps) {
+export function CombatWarrior3D({ piece, role, style, stage, impactMs, impactMarkersMs, animationLevel }: CombatWarrior3DProps) {
   const fighter = useRef<Group>(null);
   const torso = useRef<Group>(null);
   const head = useRef<Group>(null);
@@ -34,23 +40,36 @@ export function CombatWarrior3D({ piece, role, style, stage, impactMs, animation
   const leftLeg = useRef<Group>(null);
   const weapon = useRef<Group>(null);
   const chestLight = useRef<MeshStandardMaterial>(null);
+  const previousStage = useRef<CombatStage | null>(null);
+  const previousPose = useRef<CombatBonePose | null>(null);
+  const poseTransition = useRef<{ stage: CombatStage; from: CombatBonePose } | null>(null);
   const intensity = strength(animationLevel);
   const attacker = role === 'attacker';
   const armor = piece.color === 'b' ? '#101318' : '#d9d5ca';
   const shadowArmor = piece.color === 'b' ? '#07090d' : '#99978e';
   const metal = piece.color === 'b' ? '#4d555f' : '#aaa18e';
-  const accent = attacker ? '#f4ba4d' : '#73dfff';
-  const accentDark = attacker ? '#9e621d' : '#237dbe';
+  const accent = attacker ? '#cda255' : '#78b8d1';
+  const accentDark = attacker ? '#75572f' : '#376d83';
   const bodySize = scaleFor[piece.type];
   const bladeLength = piece.type === 'p' ? .68 : piece.type === 'r' || piece.type === 'k' ? .92 : .8;
 
   useFrame(() => {
     if (!fighter.current || !torso.current || !head.current || !rightArm.current || !leftArm.current || !rightLeg.current || !leftLeg.current || !weapon.current) return;
     const time = combatTimeline.elapsedMs;
-    const bob = Math.sin(time * .008) * .022 * intensity;
+    const bob = Math.sin(time * .006) * .012 * intensity;
     const intro = stage === 'COMBAT_INTRO' ? outBack(time / 410) : 1;
     fighter.current.scale.setScalar(bodySize * Math.max(.001, intro));
     fighter.current.position.y = stage === 'COMBAT_INTRO' ? (1 - smooth(time / 410)) * -.28 : bob;
+    if (previousStage.current !== stage) {
+      const from = previousPose.current;
+      poseTransition.current = previousStage.current?.startsWith('COMBAT_') && stage.startsWith('COMBAT_') && from
+        ? { stage, from: { ...from } }
+        : null;
+      previousStage.current = stage;
+    }
+    const markers = impactMarkersMs?.length ? impactMarkersMs : [impactMs];
+    const firstImpact = markers[0] ?? impactMs;
+    const lastImpact = markers[markers.length - 1] ?? impactMs;
 
     let torsoLean = 0;
     let torsoYaw = 0;
@@ -64,79 +83,91 @@ export function CombatWarrior3D({ piece, role, style, stage, impactMs, animation
     if (stage === 'COMBAT_INTRO') {
       const guard = smooth(time / 360);
       torsoLean = attacker ? -.1 + guard * .08 : .08 - guard * .04;
-      rightAngle = -.18 - guard * .62;
-      leftAngle = .12 + guard * .48;
-      weaponAngle = -.08 - guard * .35;
+      switch (style) {
+        case 'p': rightAngle = -.18 - guard * .44; leftAngle = .12 + guard * .48; weaponAngle = -.08 - guard * .35; break;
+        case 'n': rightAngle = -.24 - guard * .56; leftAngle = .12 + guard * .48; weaponAngle = -.12 - guard * .31; break;
+        case 'r': rightAngle = -.18 - guard * .45; leftAngle = .15 + guard * .38; weaponAngle = -.14 - guard * .3; break;
+        case 'b': rightAngle = -.16 - guard * .02; leftAngle = .25 + guard * .05; weaponAngle = -.12; break;
+        case 'q': rightAngle = -.3 - guard * .15; leftAngle = .18 + guard * .04; weaponAngle = -.25; break;
+        case 'k': rightAngle = -.24 - guard * .08; leftAngle = .35 + guard * .09; weaponAngle = -.24; break;
+      }
     } else if (stage === 'COMBAT_CLASH' && attacker) {
-      const windup = smooth((time - Math.max(0, impactMs - 300)) / Math.min(220, impactMs));
-      const strike = outCubic((time - Math.max(0, impactMs - 100)) / 145);
-      const recovery = outCubic((time - impactMs - 100) / 250);
+      const windup = smooth((time - Math.max(0, firstImpact - 560)) / 360);
+      const strikeAt = (impact: number, span = 190) => outCubic((time - Math.max(0, impact - span)) / span);
+      const strike = strikeAt(impactMs);
+      const firstStrike = strikeAt(firstImpact, 170);
+      const recovery = smooth((time - (lastImpact + 70)) / 350);
       switch (style) {
         case 'p':
-          torsoLean = -.18 * (1 - strike) + .36 * strike - .16 * recovery;
-          rightAngle = -.68 - .46 * windup - .7 * strike + .62 * recovery;
-          leftAngle = .55 + .25 * strike;
-          rightLegAngle = -.22 * strike;
-          weaponAngle = -.45 - .58 * windup - .9 * strike + .68 * recovery;
+          torsoLean = -.16 * windup + .38 * strike - .18 * recovery;
+          rightAngle = -.62 - .68 * windup + .72 * strike + .32 * recovery;
+          leftAngle = .6 + .22 * windup - .22 * recovery;
+          rightLegAngle = -.16 * windup + .5 * strike - .22 * recovery;
+          leftLegAngle = .12 * windup - .2 * strike + .18 * recovery;
+          weaponAngle = -.43 - 1.12 * windup + 1.05 * strike + .34 * recovery;
           break;
         case 'n':
-          torsoLean = -.28 * (1 - strike) + .42 * strike - .14 * recovery;
-          torsoYaw = -.3 + .9 * strike;
-          rightAngle = -.28 - 1.3 * windup - .6 * strike + .8 * recovery;
-          leftAngle = .55 - .4 * strike;
-          rightLegAngle = -.48 * strike;
-          leftLegAngle = .24 * strike;
-          weaponAngle = -.18 - 1.6 * windup - 1.12 * strike + 1.2 * recovery;
+          torsoLean = -.2 * windup + .4 * strike - .1 * recovery;
+          torsoYaw = -.28 * windup + .75 * strike;
+          rightAngle = -.8 - .62 * windup - .56 * strike + 1.05 * recovery;
+          leftAngle = .6 + .22 * windup - .35 * strike;
+          rightLegAngle = -.35 * windup + .46 * strike;
+          leftLegAngle = .22 * windup - .32 * strike;
+          weaponAngle = -.43 - 1.15 * windup - .72 * strike + 1.06 * recovery;
           break;
         case 'r':
-          torsoLean = -.14 - .34 * windup + .42 * strike - .16 * recovery;
-          rightAngle = -.42 - 1.55 * windup - .92 * strike + 1.2 * recovery;
-          leftAngle = .42 + .32 * windup;
-          rightLegAngle = -.16 * strike;
-          weaponAngle = -.42 - 1.75 * windup - .96 * strike + 1.1 * recovery;
+          torsoLean = -.12 - .24 * windup + .38 * strike - .08 * recovery;
+          rightAngle = -.63 - .95 * windup - .52 * strike + 1.15 * recovery;
+          leftAngle = .53 + .24 * windup - .1 * strike;
+          rightLegAngle = -.12 * windup + .22 * strike;
+          leftLegAngle = .1 * windup - .14 * strike;
+          weaponAngle = -.44 - 1.1 * windup - .58 * strike + 1.08 * recovery;
           break;
         case 'b':
-          torsoLean = -.04 - .1 * windup + .14 * strike;
-          rightAngle = -.2 - .8 * windup - .26 * strike + .35 * recovery;
-          leftAngle = .28 + .8 * windup + .2 * strike;
-          weaponAngle = -.16 - .12 * windup;
+          torsoLean = -.04 - .1 * windup + .16 * strike - .08 * recovery;
+          torsoYaw = Math.sin(time * .0028) * .08;
+          rightAngle = -.18 - .75 * windup - .3 * strike + .3 * recovery;
+          leftAngle = .24 + .86 * windup + .26 * strike - .32 * recovery;
+          rightLegAngle = -.06 * windup + .08 * recovery;
+          leftLegAngle = .05 * windup - .06 * recovery;
+          weaponAngle = -.12 - .18 * windup + .12 * recovery;
           break;
         case 'q': {
-          const comboOne = outCubic((time - 25) / 125);
-          const comboTwo = outCubic((time - 365) / 135);
-          const spin = smooth(time / Math.max(impactMs + 130, 1));
-          torsoYaw = spin * Math.PI * 1.55;
-          torsoLean = -.12 + Math.sin(time * .011) * .22;
-          rightAngle = -.55 - comboOne * 1.1 + comboTwo * 1.48;
-          leftAngle = .24 + comboOne * .88 - comboTwo * .92;
-          rightLegAngle = Math.sin(time * .011) * .22;
-          leftLegAngle = -rightLegAngle;
-          weaponAngle = -.38 - comboOne * 1.35 + comboTwo * 1.6;
+          const secondStrike = strikeAt(impactMs, 205);
+          const spin = smooth((time - Math.max(0, firstImpact - 270)) / Math.max(1, impactMs - firstImpact + 430));
+          torsoYaw = spin * Math.PI * .9;
+          torsoLean = Math.sin(spin * Math.PI * 2) * .16 - .08 * recovery;
+          rightAngle = -.45 - 1.05 * windup + .78 * firstStrike - 1.25 * secondStrike + .5 * recovery;
+          leftAngle = .22 + .56 * firstStrike + .35 * secondStrike - .3 * recovery;
+          rightLegAngle = Math.sin(spin * Math.PI * 2) * .25;
+          leftLegAngle = -rightLegAngle * .7;
+          weaponAngle = -.25 - 1.05 * firstStrike + 1.15 * secondStrike + .38 * recovery;
           break;
         }
         case 'k':
-          torsoLean = -.32 * windup + .5 * strike - .12 * recovery;
-          rightAngle = -.32 - 1.7 * windup - .98 * strike + 1.2 * recovery;
-          leftAngle = .54 + .28 * windup;
-          rightLegAngle = -.22 * strike;
-          weaponAngle = -.32 - 1.9 * windup - 1.1 * strike + 1.15 * recovery;
+          torsoLean = -.24 * windup + .45 * strike - .08 * recovery;
+          rightAngle = -.32 - 1.5 * windup - .88 * strike + 1.12 * recovery;
+          leftAngle = .44 + .34 * windup - .1 * strike;
+          rightLegAngle = -.16 * windup + .3 * strike;
+          leftLegAngle = .1 * windup - .16 * strike;
+          weaponAngle = -.28 - 1.65 * windup - .95 * strike + 1.12 * recovery;
           break;
       }
     } else if (stage === 'COMBAT_CLASH') {
-      const brace = smooth((time - Math.max(0, impactMs - 250)) / 180);
-      const hit = outCubic((time - impactMs) / 190);
-      const settle = outCubic((time - impactMs - 190) / 250);
-      torsoLean = .12 * brace - .54 * hit + .12 * settle;
-      torsoYaw = -.12 * hit;
-      headSnap = -.32 * hit;
-      rightAngle = -.36 - .3 * brace + .38 * hit;
-      leftAngle = .42 + .72 * brace + .3 * hit;
-      rightLegAngle = .22 * hit;
-      leftLegAngle = -.16 * hit;
-      weaponAngle = -.22 - .42 * brace + .6 * hit;
+      const brace = smooth((time - Math.max(0, firstImpact - 540)) / 370);
+      const finalHit = outCubic((time - Math.max(0, lastImpact - 70)) / 170);
+      const stagger = smooth((time - lastImpact) / 220);
+      torsoLean = .12 * brace - .5 * finalHit + .25 * stagger;
+      torsoYaw = -.18 * finalHit;
+      headSnap = -.3 * finalHit;
+      rightAngle = -.62 - .25 * brace + .48 * finalHit + .12 * stagger;
+      leftAngle = .6 + .35 * brace + .36 * finalHit;
+      rightLegAngle = -.12 * brace + .3 * finalHit;
+      leftLegAngle = .1 * brace - .24 * finalHit;
+      weaponAngle = -.43 - .25 * brace + .55 * finalHit;
     } else if (stage === 'COMBAT_RESOLUTION') {
       const fall = inCubic(time / 520);
-      const recover = outCubic(time / 380);
+      const recover = outCubic(time / 450);
       if (attacker) {
         torsoLean = .16 * (1 - recover);
         rightAngle = -.72 * (1 - recover);
@@ -154,17 +185,34 @@ export function CombatWarrior3D({ piece, role, style, stage, impactMs, animation
       }
     }
 
-    torso.current.rotation.set(0, torsoYaw * intensity, torsoLean * intensity);
+    const transition = poseTransition.current?.stage === stage ? poseTransition.current : null;
+    const blend = transition ? smooth(time / 185) : 1;
+    const mix = (from: number, to: number) => from + (to - from) * blend;
+    const pose: CombatBonePose = {
+      torsoLean: mix(transition?.from.torsoLean ?? torsoLean, torsoLean) * intensity,
+      torsoYaw: mix(transition?.from.torsoYaw ?? torsoYaw, torsoYaw) * intensity,
+      rightAngle: mix(transition?.from.rightAngle ?? rightAngle, rightAngle) * intensity,
+      leftAngle: mix(transition?.from.leftAngle ?? leftAngle, leftAngle) * intensity,
+      rightLegAngle: mix(transition?.from.rightLegAngle ?? rightLegAngle, rightLegAngle) * intensity,
+      leftLegAngle: mix(transition?.from.leftLegAngle ?? leftLegAngle, leftLegAngle) * intensity,
+      headSnap: mix(transition?.from.headSnap ?? headSnap, headSnap) * intensity,
+      weaponAngle: mix(transition?.from.weaponAngle ?? weaponAngle, weaponAngle) * intensity,
+      bodyOffsetY: mix(transition?.from.bodyOffsetY ?? fighter.current.position.y, fighter.current.position.y),
+    };
+    fighter.current.position.y = pose.bodyOffsetY;
+    torso.current.rotation.set(0, pose.torsoYaw, pose.torsoLean);
     torso.current.position.y = 1.02 + bob;
-    head.current.rotation.z = headSnap * intensity + (stage === 'COMBAT_INTRO' ? Math.sin(time * .006) * .02 : 0);
-    rightArm.current.rotation.z = rightAngle * intensity;
-    leftArm.current.rotation.z = leftAngle * intensity;
-    rightLeg.current.rotation.z = rightLegAngle * intensity;
-    leftLeg.current.rotation.z = leftLegAngle * intensity;
-    weapon.current.rotation.z = weaponAngle * intensity;
+    head.current.rotation.z = pose.headSnap + (stage === 'COMBAT_INTRO' ? Math.sin(time * .006) * .012 : 0);
+    rightArm.current.rotation.z = pose.rightAngle;
+    leftArm.current.rotation.z = pose.leftAngle;
+    rightLeg.current.rotation.z = pose.rightLegAngle;
+    leftLeg.current.rotation.z = pose.leftLegAngle;
+    weapon.current.rotation.z = pose.weaponAngle;
+    previousPose.current = { ...pose, torsoLean: pose.torsoLean / Math.max(intensity, .001), torsoYaw: pose.torsoYaw / Math.max(intensity, .001), rightAngle: pose.rightAngle / Math.max(intensity, .001), leftAngle: pose.leftAngle / Math.max(intensity, .001), rightLegAngle: pose.rightLegAngle / Math.max(intensity, .001), leftLegAngle: pose.leftLegAngle / Math.max(intensity, .001), headSnap: pose.headSnap / Math.max(intensity, .001), weaponAngle: pose.weaponAngle / Math.max(intensity, .001) };
+    if (blend >= 1) poseTransition.current = null;
     if (chestLight.current) {
       const impactGlow = stage === 'COMBAT_CLASH' && combatTimeline.impactTriggered ? Math.max(0, 1 - combatTimeline.impactAgeMs / 360) : 0;
-      chestLight.current.emissiveIntensity = .55 + Math.sin(time * .008) * .2 + impactGlow * (attacker ? .55 : 2.4);
+      chestLight.current.emissiveIntensity = .18 + Math.sin(time * .005) * .06 + impactGlow * (attacker ? .18 : .95);
     }
   });
 
@@ -183,9 +231,9 @@ export function CombatWarrior3D({ piece, role, style, stage, impactMs, animation
     {/* Torso, pauldron, glowing crest */}
     <group ref={torso} position={[0, 1.02, 0]}>
       <mesh position={[0, .25, 0]} scale={[.31, .43, .24]} castShadow receiveShadow><capsuleGeometry args={[.36, .48, 8, 20]} /><meshPhysicalMaterial color={armor} metalness={.62} roughness={.22} clearcoat={.84} clearcoatRoughness={.15} /></mesh>
-      <mesh position={[.105, .32, .222]} rotation={[0, 0, -.22]} scale={[.2, .025, .018]}><boxGeometry args={[1, 1, 1]} /><meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.1} metalness={.55} roughness={.22} /></mesh>
-      <mesh position={[.12, .2, .225]} rotation={[0, 0, .22]} scale={[.18, .018, .015]}><boxGeometry args={[1, 1, 1]} /><meshStandardMaterial color={accentDark} emissive={accent} emissiveIntensity={.65} /></mesh>
-      <mesh position={[.02, .42, .225]} scale={[.085, .085, .04]}><octahedronGeometry args={[1, 1]} /><meshStandardMaterial ref={chestLight} color={accent} emissive={accent} emissiveIntensity={.7} metalness={.18} roughness={.16} /></mesh>
+      <mesh position={[.222, .32, .105]} rotation={[0, Math.PI / 2, -.22]} scale={[.018, .025, .2]}><boxGeometry args={[1, 1, 1]} /><meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={.32} metalness={.55} roughness={.26} /></mesh>
+      <mesh position={[.224, .2, .12]} rotation={[0, Math.PI / 2, .22]} scale={[.015, .018, .18]}><boxGeometry args={[1, 1, 1]} /><meshStandardMaterial color={accentDark} emissive={accent} emissiveIntensity={.18} /></mesh>
+      <mesh position={[.228, .42, .02]} scale={[.042, .052, .052]}><octahedronGeometry args={[1, 1]} /><meshStandardMaterial ref={chestLight} color={accent} emissive={accent} emissiveIntensity={.22} metalness={.18} roughness={.22} /></mesh>
       <mesh position={[-.36, .39, 0]} rotation={[0, 0, .18]} scale={[.26, .19, .22]} castShadow><sphereGeometry args={[1, 28, 20]} /><meshPhysicalMaterial color={metal} metalness={.72} roughness={.2} clearcoat={.74} /></mesh>
       <mesh position={[.36, .39, 0]} rotation={[0, 0, -.18]} scale={[.26, .19, .22]} castShadow><sphereGeometry args={[1, 28, 20]} /><meshPhysicalMaterial color={metal} metalness={.72} roughness={.2} clearcoat={.74} /></mesh>
       <mesh position={[0, -.03, -.02]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[.22, .022, 10, 40]} /><meshStandardMaterial color={accentDark} metalness={.72} roughness={.23} /></mesh>
@@ -194,8 +242,9 @@ export function CombatWarrior3D({ piece, role, style, stage, impactMs, animation
     {/* Visored helm with a silhouette keyed to the chess role */}
     <group ref={head} position={[0, 1.79, 0]}>
       <mesh scale={[.245, .29, .23]} castShadow><sphereGeometry args={[1, 32, 24]} /><meshPhysicalMaterial color={armor} metalness={.74} roughness={.2} clearcoat={.92} /></mesh>
-      <mesh position={[.12, -.035, .19]} scale={[.11, .034, .04]}><sphereGeometry args={[1, 20, 16]} /><meshBasicMaterial color={accent} toneMapped={false} /></mesh>
-      <mesh position={[.1, -.11, .18]} rotation={[0, 0, -.12]} scale={[.16, .055, .035]}><boxGeometry args={[1, 1, 1]} /><meshPhysicalMaterial color={metal} metalness={.78} roughness={.18} /></mesh>
+      <mesh position={[.205, -.035, -.075]} scale={[.024, .03, .028]}><sphereGeometry args={[1, 20, 16]} /><meshBasicMaterial color={accent} toneMapped={false} /></mesh>
+      <mesh position={[.205, -.035, .075]} scale={[.024, .03, .028]}><sphereGeometry args={[1, 20, 16]} /><meshBasicMaterial color={accent} toneMapped={false} /></mesh>
+      <mesh position={[.218, -.11, 0]} rotation={[0, Math.PI / 2, -.12]} scale={[.035, .055, .16]}><boxGeometry args={[1, 1, 1]} /><meshPhysicalMaterial color={metal} metalness={.78} roughness={.22} /></mesh>
       {piece.type === 'b' ? <mesh position={[-.08, .2, -.015]} rotation={[0, 0, -.12]} castShadow><coneGeometry args={[.25, .46, 8, 1]} /><meshStandardMaterial color={shadowArmor} metalness={.24} roughness={.48} /></mesh>
         : piece.type === 'r' ? <>
           <mesh position={[0, .245, 0]} castShadow><cylinderGeometry args={[.24, .18, .17, 8]} /><meshPhysicalMaterial color={metal} metalness={.72} roughness={.24} /></mesh>

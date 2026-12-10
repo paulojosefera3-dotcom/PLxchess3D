@@ -24,8 +24,16 @@ interface ChessPiece3DProps {
   combatStage?: CombatStage;
   combatDuration?: number;
   combatImpactMs?: number;
+  combatImpactMarkersMs?: readonly number[];
   moving?: boolean;
   moveOffset?: [number, number];
+}
+
+interface CombatPoseTransition {
+  stage: CombatStage;
+  position: THREE.Vector3;
+  rotation: THREE.Euler;
+  scale: THREE.Vector3;
 }
 
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
@@ -36,45 +44,40 @@ const smoothStep = (value: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-function strikeAt(elapsed: number, windup: number, travel: number, hold: number, recovery: number, reach: number): number {
-  if (elapsed < windup) return -0.28 * easeOutCubic(clamp01(elapsed / Math.max(1, windup)));
-  if (elapsed < windup + travel) {
-    const burst = easeInCubic(clamp01((elapsed - windup) / travel));
-    return -0.28 + (reach + 0.28) * burst;
-  }
-  if (elapsed < windup + travel + hold) return reach;
-  if (elapsed < windup + travel + hold + recovery) return reach * (1 - easeOutCubic(clamp01((elapsed - windup - travel - hold) / recovery)));
-  return 0;
-}
-
-function CombatWeaponRig({ piece, combatRole, combatStyle, combatStage, combatImpactMs, animationLevel = 'medium' }: Pick<ChessPiece3DProps, 'piece' | 'combatRole' | 'combatStyle' | 'combatStage' | 'combatImpactMs' | 'animationLevel'>) {
+function CombatWeaponRig({ piece, combatRole, combatStyle, combatStage, combatImpactMs, combatImpactMarkersMs, animationLevel = 'medium' }: Pick<ChessPiece3DProps, 'piece' | 'combatRole' | 'combatStyle' | 'combatStage' | 'combatImpactMs' | 'combatImpactMarkersMs' | 'animationLevel'>) {
   const weapon = useRef<THREE.Group>(null);
   useFrame(() => {
     if (!weapon.current || !combatRole || !combatStage?.startsWith('COMBAT_') || piece.type === 'b') return;
     if (animationLevel === 'off') { weapon.current.rotation.set(0, 0, 0.72); return; }
     const elapsed = combatTimeline.elapsedMs;
     const impact = combatImpactMs ?? (piece.type === 'p' ? 325 : piece.type === 'n' ? 275 : piece.type === 'r' ? 760 : piece.type === 'q' ? 620 : 930);
+    const markers = combatImpactMarkersMs?.length ? combatImpactMarkersMs : [impact];
+    const firstImpact = markers[0] ?? impact;
+    const lastImpact = markers[markers.length - 1] ?? impact;
+    const windup = smoothStep((elapsed - (firstImpact - 560)) / 360);
+    const strike = easeOutCubic((elapsed - (impact - 190)) / 190);
+    const firstStrike = easeOutCubic((elapsed - (firstImpact - 170)) / 170);
+    const recovery = smoothStep((elapsed - (lastImpact + 70)) / 350);
     let angle = 0.72;
     weapon.current.rotation.y = 0;
     if (combatStage === 'COMBAT_INTRO') {
       angle += Math.sin(elapsed * 0.009) * 0.035;
     } else if (combatStage === 'COMBAT_CLASH' && combatRole === 'attacker') {
       switch (piece.type) {
-        case 'p': angle = elapsed < 170 ? 0.72 + 0.12 * smoothStep(elapsed / 170) : elapsed < 325 ? 0.84 - 1.35 * easeOutCubic((elapsed - 170) / 155) : -0.51 + 0.58 * smoothStep((elapsed - 325) / 210); break;
-        case 'n': angle = elapsed < 135 ? 0.95 : elapsed < 275 ? 0.95 - 1.9 * easeOutCubic((elapsed - 135) / 140) : -0.95 + 1.18 * smoothStep((elapsed - 275) / 210); break;
-        case 'r': angle = elapsed < 360 ? 1.35 : elapsed < 760 ? 1.35 - 1.75 * easeInCubic((elapsed - 360) / 400) : -0.4 + 0.72 * smoothStep((elapsed - 760) / 260); break;
+        case 'p': angle = 0.72 + 0.36 * windup - 1.48 * strike + 0.34 * recovery; break;
+        case 'n': angle = 0.92 + 0.48 * windup - 1.72 * strike + 0.62 * recovery; break;
+        case 'r': angle = 1.18 + 0.42 * windup - 1.58 * strike + 0.72 * recovery; break;
         case 'q': {
-          const first = elapsed < 110 ? 0.72 : elapsed < 280 ? 0.72 - 1.62 * easeOutCubic((elapsed - 110) / 170) : elapsed < 420 ? -0.9 + 1.62 * smoothStep((elapsed - 280) / 140) : 0.72;
-          angle = elapsed < 440 ? first : elapsed < 620 ? 0.72 - 1.95 * easeOutCubic((elapsed - 440) / 180) : -1.23 + 1.32 * smoothStep((elapsed - 620) / 240);
-          weapon.current.rotation.y = Math.sin(Math.max(0, elapsed - 440) / 180 * Math.PI) * 0.32;
+          angle = 0.72 + 0.72 * windup - 1.38 * firstStrike + 1.46 * strike + 0.34 * recovery;
+          weapon.current.rotation.y = Math.sin(clamp01((elapsed - firstImpact) / Math.max(1, impact - firstImpact)) * Math.PI) * 0.28;
           break;
         }
-        case 'k': angle = elapsed < 560 ? 1.42 + 0.1 * smoothStep(elapsed / 560) : elapsed < 930 ? 1.52 - 1.95 * easeInCubic((elapsed - 560) / 370) : -0.43 + 0.78 * smoothStep((elapsed - 930) / 280); break;
+        case 'k': angle = 1.12 + 0.56 * windup - 1.74 * strike + 0.74 * recovery; break;
       }
     } else if (combatStage === 'COMBAT_CLASH' && combatRole === 'defender') {
-      const brace = smoothStep((elapsed - impact + 155) / 155);
-      const recoil = easeOutCubic(clamp01((elapsed - impact) / 180));
-      const comboFlinch = combatStyle === 'q' ? easeOutCubic(clamp01((elapsed - 280) / 120)) * 0.35 : 0;
+      const brace = smoothStep((elapsed - firstImpact + 360) / 360);
+      const recoil = easeOutCubic(clamp01((elapsed - impact) / 170));
+      const comboFlinch = combatStyle === 'q' ? easeOutCubic(clamp01((elapsed - firstImpact) / 150)) * 0.42 : 0;
       angle = 0.72 + brace * 0.5 + recoil * 0.72 + comboFlinch;
       weapon.current.rotation.y = recoil * 0.45 + comboFlinch * 0.55;
     } else if (combatStage === 'COMBAT_RESOLUTION') {
@@ -108,7 +111,7 @@ function CombatWeaponRig({ piece, combatRole, combatStyle, combatStage, combatIm
 }
 
 function animateCombatRoot(group: THREE.Group, props: ChessPiece3DProps, scaleBase: number): void {
-  const { piece, position, combatRole, combatStyle, combatStage: stage, combatDuration = 1900, combatImpactMs = 600 } = props;
+  const { piece, position, combatRole, combatStage: stage, combatDuration = 1300, combatImpactMs = 700 } = props;
   if (!combatRole || !stage?.startsWith('COMBAT_')) {
     group.position.set(...position);
     group.rotation.set(0, 0, 0);
@@ -118,6 +121,9 @@ function animateCombatRoot(group: THREE.Group, props: ChessPiece3DProps, scaleBa
 
   const elapsed = combatTimeline.elapsedMs;
   const phase = clamp01(elapsed / combatDuration);
+  const markers = props.combatImpactMarkersMs?.length ? props.combatImpactMarkersMs : [combatImpactMs];
+  const firstImpact = markers[0] ?? combatImpactMs;
+  const lastImpact = markers[markers.length - 1] ?? combatImpactMs;
   group.rotation.set(0, 0, 0);
   group.scale.setScalar(scaleBase);
 
@@ -133,110 +139,135 @@ function animateCombatRoot(group: THREE.Group, props: ChessPiece3DProps, scaleBa
   }
 
   if (combatRole === 'attacker' && stage === 'COMBAT_CLASH') {
+    const prep = smoothStep((elapsed - (firstImpact - 620)) / 360);
+    const launch = (impact: number, anticipation = 230) => easeOutCubic((elapsed - (impact - anticipation)) / anticipation);
+    const hitAge = Math.max(0, elapsed - lastImpact);
+    const settle = smoothStep(hitAge / 340);
     let reach = 0;
     let lift = 0;
     let side = 0;
-    const impact = combatImpactMs;
+    let lean = 0;
+    let twist = 0;
     switch (piece.type) {
-      case 'p':
-        reach = strikeAt(elapsed, 150, 175, 105, 360, 1.18);
-        group.rotation.z = -0.08 - Math.max(0, reach) * 0.055;
-        group.rotation.y = Math.sin(elapsed * 0.027) * 0.035;
+      case 'p': {
+        const thrust = launch(combatImpactMs, 210);
+        reach = -0.12 * prep + 1.36 * thrust;
+        lean = -0.12 * prep + 0.24 * thrust - 0.08 * settle;
         break;
+      }
       case 'n': {
-        reach = strikeAt(elapsed, 135, 140, 110, 420, 1.72);
-        const jumpT = clamp01(elapsed / 465);
-        lift = elapsed < 465 ? Math.sin(jumpT * Math.PI) * 0.43 : Math.max(0, 0.2 * (1 - easeOutCubic(clamp01((elapsed - 465) / 155))));
-        group.rotation.z = elapsed < impact ? -0.28 + easeOutCubic(clamp01(elapsed / impact)) * 0.42 : 0.14;
-        group.rotation.y = Math.sin(clamp01(elapsed / 600) * Math.PI) * 0.15;
+        const charge = launch(combatImpactMs, 270);
+        const jump = clamp01((elapsed - (combatImpactMs - 410)) / 560);
+        reach = -0.16 * prep + 1.78 * charge;
+        lift = Math.sin(jump * Math.PI) * 0.42;
+        lean = -0.2 * prep + 0.32 * charge;
+        twist = -0.18 * prep + 0.58 * charge;
+        side = Math.sin(jump * Math.PI) * 0.12;
         break;
       }
       case 'r': {
-        reach = strikeAt(elapsed, 360, 400, 140, 470, 1.12);
-        const slam = clamp01((elapsed - 360) / 400);
-        lift = elapsed < 760 ? Math.sin(slam * Math.PI * 0.5) * 0.56 : Math.max(0, 0.56 * (1 - easeOutCubic(clamp01((elapsed - 760) / 100))));
-        group.rotation.z = elapsed < impact ? -0.2 - slam * 0.06 : 0.16;
-        group.rotation.x = elapsed > impact ? -0.08 : 0.04;
+        const slam = launch(combatImpactMs, 340);
+        reach = -0.08 * prep + 1.18 * slam;
+        lift = 0.36 * prep * (1 - slam) + (combatTimeline.frozen ? 0.07 : 0);
+        lean = -0.2 * prep + 0.28 * slam - 0.06 * settle;
         break;
       }
       case 'b': {
-        const cast = smoothStep(elapsed / 470);
-        reach = strikeAt(elapsed, 450, 190, 170, 390, 0.2);
-        lift = Math.sin(cast * Math.PI) * 0.08;
-        group.rotation.z = -0.12 + cast * 0.16;
-        group.rotation.y = Math.sin(elapsed * 0.013) * 0.1;
+        const cast = smoothStep(elapsed / Math.max(1, combatImpactMs));
+        const followThrough = launch(combatImpactMs, 140);
+        reach = 0.15 * cast + 0.34 * followThrough;
+        lift = Math.sin(cast * Math.PI) * 0.09;
+        lean = -0.05 * cast + 0.12 * followThrough;
+        twist = Math.sin(cast * Math.PI) * 0.12;
         break;
       }
       case 'q': {
-        const firstCut = strikeAt(elapsed, 110, 170, 55, 165, 0.95);
-        const secondCut = elapsed < 440 ? 0 : strikeAt(elapsed - 440, 0, 180, 95, 245, 1.6);
-        reach = Math.abs(secondCut) > Math.abs(firstCut) ? secondCut : firstCut;
-        const spin = smoothStep((elapsed - 100) / 520);
-        group.rotation.y = spin * Math.PI * 1.8;
-        group.rotation.z = Math.sin(spin * Math.PI * 2) * 0.22;
-        side = Math.sin(spin * Math.PI * 2) * 0.16;
+        const firstCut = launch(firstImpact, 175);
+        const secondCut = launch(combatImpactMs, 210);
+        reach = 0.48 * firstCut + 1.02 * secondCut;
+        const spin = smoothStep((elapsed - (firstImpact - 310)) / Math.max(1, combatImpactMs - firstImpact + 520));
+        twist = spin * Math.PI * 1.12;
+        lean = Math.sin(spin * Math.PI * 2) * 0.14;
+        side = Math.sin(spin * Math.PI * 2) * 0.2;
         break;
       }
       case 'k': {
-        reach = strikeAt(elapsed, 560, 370, 190, 500, 1.34);
-        const overhead = clamp01(elapsed / 560);
-        lift = elapsed < 560 ? Math.sin(overhead * Math.PI * 0.5) * 0.38 : Math.max(0, 0.38 * (1 - easeOutCubic(clamp01((elapsed - 560) / 370))));
-        group.rotation.z = elapsed < impact ? -0.22 : 0.19;
-        group.rotation.x = -0.04;
+        const heavy = launch(combatImpactMs, 390);
+        reach = -0.1 * prep + 1.34 * heavy;
+        lift = 0.42 * prep * (1 - heavy) + (combatTimeline.frozen ? 0.06 : 0);
+        lean = -0.24 * prep + 0.34 * heavy;
         break;
       }
     }
     group.position.set(position[0] + reach, position[1] + lift, position[2] + side);
-    const recoilAge = Math.max(0, elapsed - impact);
-    if (recoilAge > 0) {
-      const rebound = Math.sin(recoilAge * 0.035) * Math.exp(-recoilAge / 135);
-      group.position.x -= rebound * 0.09;
-      group.rotation.z += rebound * 0.075;
-    }
+    group.rotation.set(piece.type === 'r' || piece.type === 'k' ? -0.035 - 0.08 * (1 - settle) : 0, twist, lean);
     if (combatTimeline.frozen) {
-      group.scale.set(scaleBase * 1.085, scaleBase * 0.88, scaleBase * 1.085);
+      group.scale.set(scaleBase * 1.07, scaleBase * 0.9, scaleBase * 1.07);
     }
     return;
   }
 
   if (combatRole === 'defender' && stage === 'COMBAT_CLASH') {
-    const isQueenCombo = combatStyle === 'q';
-    const firstHitMs = isQueenCombo ? 280 : combatImpactMs;
-    const brace = smoothStep((elapsed - (firstHitMs - 180)) / 180);
-    const firstRecoil = easeOutCubic(clamp01((elapsed - firstHitMs) / 230));
-    const secondRecoil = isQueenCombo ? easeOutCubic(clamp01((elapsed - combatImpactMs) / 230)) : 0;
-    const recoil = isQueenCombo ? clamp01(firstRecoil * 0.42 + secondRecoil * 0.72) : firstRecoil;
-    const afterImpact = Math.max(0, elapsed - (isQueenCombo ? combatImpactMs : firstHitMs));
-    const snap = Math.sin(clamp01(afterImpact / 280) * Math.PI) * 0.1;
-    group.position.set(position[0] + brace * 0.07 - recoil * 0.72, position[1] + Math.sin(recoil * Math.PI) * 0.18 + snap, position[2] - recoil * 0.18);
-    group.rotation.z = brace * 0.08 - recoil * 0.34;
-    group.rotation.x = recoil * 0.2;
-    group.rotation.y = Math.sin(afterImpact * 0.026) * recoil * 0.18;
-    group.scale.set(scaleBase * (1 + recoil * 0.04), scaleBase * (1 - recoil * 0.12), scaleBase * (1 + recoil * 0.04));
+    const brace = smoothStep((elapsed - (firstImpact - 560)) / 360);
+    const hitPulse = (impact: number) => easeOutCubic(clamp01((elapsed - impact) / 120)) * (1 - smoothStep((elapsed - impact - 150) / 260));
+    const impactKick = Math.max(...markers.map(hitPulse));
+    const stagger = smoothStep((elapsed - (lastImpact - 30)) / 210);
+    const fallBack = 0.44 * stagger + 0.5 * impactKick;
+    const lift = Math.max(0, Math.sin(impactKick * Math.PI) * 0.12);
+    group.position.set(position[0] + 0.06 * brace - fallBack, position[1] + lift, position[2] - impactKick * 0.12);
+    group.rotation.set(-0.08 * impactKick, 0.1 * impactKick, 0.04 * brace - 0.22 * stagger - 0.28 * impactKick);
+    group.scale.set(scaleBase * (1 + impactKick * 0.035), scaleBase * (1 - impactKick * 0.05), scaleBase * (1 + impactKick * 0.035));
     return;
   }
 
   if (stage === 'COMBAT_RESOLUTION') {
     if (combatRole === 'attacker') {
-      const settle = easeOutCubic(clamp01(elapsed / 390));
-      group.position.set(position[0] + 0.14 * (1 - settle), position[1] + Math.sin(phase * Math.PI) * 0.035, position[2]);
-      group.rotation.z = -0.1 * (1 - settle);
-      group.rotation.y = Math.sin(phase * Math.PI * 2) * 0.05 * (1 - settle);
+      const strikeDistance: Record<PieceType, number> = { p: 1.24, n: 1.62, r: 1.08, b: 0.36, q: 1.5, k: 1.24 };
+      const advance = easeOutCubic(clamp01(elapsed / 570));
+      const start = position[0] + strikeDistance[piece.type];
+      const destination = position[0] + 2.56;
+      group.position.set(start + (destination - start) * advance, position[1] + Math.sin(advance * Math.PI) * 0.04, position[2]);
+      group.rotation.z = -0.1 * (1 - advance);
+      group.rotation.y = Math.sin(phase * Math.PI) * 0.08 * (1 - advance);
       group.scale.setScalar(scaleBase * (1 - phase * 0.025));
       return;
     }
-    const fall = easeInCubic(phase);
-    const collapse = easeInCubic(clamp01((phase - 0.18) / 0.82));
-    group.position.set(position[0] - 0.1 - fall * 0.42, position[1] + Math.sin(phase * Math.PI) * 0.2 - fall * 0.44, position[2] - fall * 0.13);
+    const fall = easeInCubic(clamp01(elapsed / 520));
+    const collapse = easeInCubic(clamp01((elapsed - 110) / 510));
+    group.position.set(position[0] - 0.16 - fall * 0.38, position[1] + Math.sin(phase * Math.PI) * 0.18 - fall * 0.22, position[2] - fall * 0.2);
     group.rotation.z = -fall * 1.5;
     group.rotation.x = fall * 0.42;
-    group.rotation.y = fall * 0.5;
-    group.scale.setScalar(scaleBase * Math.max(0.025, 1 - collapse * 0.97));
+    group.rotation.y = fall * 0.36;
+    group.scale.setScalar(scaleBase * Math.max(0.008, 1 - collapse));
   }
 }
 
 function animationStrength(level: ChessPiece3DProps['animationLevel']): number {
   return level === 'off' ? 0 : level === 'low' ? 0.5 : level === 'high' ? 1.2 : 1;
+}
+
+function captureCombatStageTransition(group: THREE.Group, nextStage: CombatStage | undefined, previousStage: { current: CombatStage | null }, transition: { current: CombatPoseTransition | null }): void {
+  const previous = previousStage.current;
+  if (nextStage !== previous) {
+    transition.current = previous?.startsWith('COMBAT_') && nextStage?.startsWith('COMBAT_')
+      ? { stage: nextStage, position: group.position.clone(), rotation: group.rotation.clone(), scale: group.scale.clone() }
+      : null;
+    previousStage.current = nextStage ?? null;
+  }
+}
+
+function blendCombatStageTransition(group: THREE.Group, stage: CombatStage | undefined, transition: { current: CombatPoseTransition | null }): void {
+  const start = transition.current;
+  if (!start || start.stage !== stage) return;
+  const amount = smoothStep(combatTimeline.elapsedMs / 190);
+  group.position.lerpVectors(start.position, group.position, amount);
+  group.rotation.set(
+    start.rotation.x + (group.rotation.x - start.rotation.x) * amount,
+    start.rotation.y + (group.rotation.y - start.rotation.y) * amount,
+    start.rotation.z + (group.rotation.z - start.rotation.z) * amount,
+  );
+  group.scale.lerpVectors(start.scale, group.scale, amount);
+  if (amount >= 1) transition.current = null;
 }
 
 function blendCombatPose(group: THREE.Group, props: ChessPiece3DProps, scaleBase: number): void {
@@ -257,6 +288,8 @@ function blendCombatPose(group: THREE.Group, props: ChessPiece3DProps, scaleBase
 function ProceduralPiece(props: ChessPiece3DProps) {
   const root = useRef<THREE.Group>(null);
   const moveStart = useRef<number | null>(null);
+  const previousCombatStage = useRef<CombatStage | null>(null);
+  const stageTransition = useRef<CombatPoseTransition | null>(null);
   useFrame(({ clock }) => {
     const group = root.current;
     if (!group) return;
@@ -274,13 +307,15 @@ function ProceduralPiece(props: ChessPiece3DProps) {
       return;
     }
     moveStart.current = null;
+    captureCombatStageTransition(group, props.combatRole ? props.combatStage : undefined, previousCombatStage, stageTransition);
     animateCombatRoot(group, props, 1);
+    blendCombatStageTransition(group, props.combatStage, stageTransition);
     if (props.combatRole) blendCombatPose(group, props, 1);
   });
   const inCombat = Boolean(props.combatRole && props.combatStage?.startsWith('COMBAT_'));
   return <group ref={root} position={props.position} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}>
     {inCombat
-      ? <CombatWarrior3D piece={props.piece} role={props.combatRole!} style={props.combatStyle ?? props.piece.type} stage={props.combatStage!} impactMs={props.combatImpactMs ?? 600} animationLevel={props.animationLevel ?? 'medium'} />
+      ? <CombatWarrior3D piece={props.piece} role={props.combatRole!} style={props.combatStyle ?? props.piece.type} stage={props.combatStage!} impactMs={props.combatImpactMs ?? 600} impactMarkersMs={props.combatImpactMarkersMs} animationLevel={props.animationLevel ?? 'medium'} />
       : <NativeChessPiece piece={props.piece} theme={props.pieceTheme ?? 'classic'} />}
   </group>;
 }
@@ -289,6 +324,8 @@ function GlbPiece(props: ChessPiece3DProps & { url: string }) {
   const { url } = props;
   const root = useRef<THREE.Group>(null);
   const moveStart = useRef<number | null>(null);
+  const previousCombatStage = useRef<CombatStage | null>(null);
+  const stageTransition = useRef<CombatPoseTransition | null>(null);
   const gltf = useGLTF(url);
   const { actions } = useAnimations(gltf.animations, root);
   useEffect(() => {
@@ -323,10 +360,12 @@ function GlbPiece(props: ChessPiece3DProps & { url: string }) {
       return;
     }
     moveStart.current = null;
+    captureCombatStageTransition(group, props.combatRole ? props.combatStage : undefined, previousCombatStage, stageTransition);
     animateCombatRoot(group, props, 0.72);
+    blendCombatStageTransition(group, props.combatStage, stageTransition);
     if (props.combatRole) blendCombatPose(group, props, 0.72);
   });
-  return <group ref={root} position={props.position} scale={0.72} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}><Clone object={gltf.scene} /><CombatWeaponRig piece={props.piece} combatRole={props.combatRole} combatStyle={props.combatStyle} combatStage={props.combatStage} combatImpactMs={props.combatImpactMs} animationLevel={props.animationLevel} /></group>;
+  return <group ref={root} position={props.position} scale={0.72} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}><Clone object={gltf.scene} /><CombatWeaponRig piece={props.piece} combatRole={props.combatRole} combatStyle={props.combatStyle} combatStage={props.combatStage} combatImpactMs={props.combatImpactMs} combatImpactMarkersMs={props.combatImpactMarkersMs} animationLevel={props.animationLevel} /></group>;
 }
 
 export function ChessPiece3D(props: ChessPiece3DProps) {

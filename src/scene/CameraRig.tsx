@@ -65,19 +65,21 @@ export function CameraRig() {
       orbit?.target.copy(target);
       camera.lookAt(target);
     } else if (shot && stage === 'COMBAT_CLASH') {
-      const target = shot.duelTarget;
-      const toShot = shot.duelPosition.clone().sub(target);
+      const target = shot.duelTarget.clone();
       const markers = activeArchetype?.impactMarkersMs ?? [activeArchetype?.impactMs ?? 600];
       let cameraPunch = 0;
       for (const marker of markers) {
         const windIn = smoothStep((combatTimeline.elapsedMs - (marker - 300)) / 300);
-        const windOut = 1 - smoothStep((combatTimeline.elapsedMs - (marker + 100)) / 420);
+        const windOut = 1 - smoothStep((combatTimeline.elapsedMs - (marker + 120)) / 390);
         cameraPunch = Math.max(cameraPunch, windIn * windOut);
       }
-      toShot.setLength(Math.max(3.5, toShot.length() - cameraPunch * 0.72));
+      const cameraTrack = smoothStep(combatTimeline.elapsedMs / Math.max(1, (activeArchetype?.durationMs ?? 1300) * 0.82));
+      target.x += cameraTrack * 0.2;
+      const toShot = shot.duelPosition.clone().sub(shot.duelTarget);
+      toShot.setLength(Math.max(3.55, toShot.length() - cameraPunch * 0.72));
       camera.position.copy(target).add(toShot);
       const lateral = new Vector3().crossVectors(toShot.clone().normalize(), camera.up).normalize();
-      const cameraCut = Math.sin(combatTimeline.elapsedMs * 0.0022) * 0.18;
+      const cameraCut = Math.sin(combatTimeline.elapsedMs * 0.0026) * 0.22;
       camera.position.addScaledVector(lateral, cameraCut);
       orbit?.target.copy(target);
       camera.lookAt(target);
@@ -85,10 +87,11 @@ export function CameraRig() {
         const age = combatTimeline.impactAgeMs;
         const fade = Math.max(0, 1 - age / 340);
         const side = new Vector3().crossVectors(new Vector3().subVectors(target, camera.position).normalize(), camera.up).normalize();
-        const jolt = Math.sin(age * 0.075) * fade * activeArchetype.shake;
+        const jolt = Math.cos(age * 0.062) * fade * activeArchetype.shake;
         camera.position.addScaledVector(side, jolt);
         camera.position.y += Math.cos(age * 0.092) * fade * activeArchetype.shake * 0.58;
         camera.lookAt(target);
+        camera.rotateZ(Math.sin(age * 0.055) * fade * activeArchetype.shake * 0.045);
       }
     } else if (shot && stage === 'COMBAT_RESOLUTION') {
       const amount = smoothStep(combatTimeline.elapsedMs / 650);
