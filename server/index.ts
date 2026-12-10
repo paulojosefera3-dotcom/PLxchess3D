@@ -9,7 +9,7 @@ import { toFen } from '../src/chess/fen';
 import type { Color, Position } from '../src/chess/types';
 import { authorizeMove } from '../src/net/authority';
 import { parseClientMessage } from '../src/net/protocol';
-import type { ClientMessage, FriendSummary, ServerMessage } from '../src/net/types';
+import type { ChallengeColorPreference, ClientMessage, FriendSummary, ServerMessage } from '../src/net/types';
 import type { ChessExperienceLevel } from '../src/auth/experience';
 import { isChessExperienceLevel, startingRatingForExperience } from '../src/auth/experience';
 import type { EditablePlayerProfile, PlayerProfile } from '../src/auth/types';
@@ -36,6 +36,17 @@ interface Room {
   clockResumeTimer: ReturnType<typeof setTimeout> | null;
 }
 interface SocketPlayer { roomCode: string; color: Color }
+interface PendingFriendChallenge {
+  challengeId: string;
+  fromUsername: string;
+  toUsername: string;
+  fromSocket: WebSocket;
+  fromClientId: string;
+  timeControl: TimeControlSettings;
+  colorPreference: ChallengeColorPreference;
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout>;
+}
 
 const maxConnections = Number(process.env.MAX_WEBSOCKET_CONNECTIONS ?? 250);
 if (!Number.isInteger(maxConnections) || maxConnections < 10 || maxConnections > 2_000) throw new Error('MAX_WEBSOCKET_CONNECTIONS deve ser um inteiro entre 10 e 2000.');
@@ -46,6 +57,7 @@ const socketPlayers = new Map<WebSocket, SocketPlayer>();
 const matchmakingQueue = new Map<WebSocket, { clientId: string; timeControl: TimeControlSettings }>();
 const authenticatedUsers = new Map<WebSocket, string>();
 const socketSessionHashes = new Map<WebSocket, string>();
+const pendingFriendChallenges = new Map<string, PendingFriendChallenge>();
 const accounts = new Map<string, AccountRecord>();
 const sessionOwners = new Map<string, string>();
 const accountFile = join(process.env.CHESSBOUND_DATA_DIR ?? join(process.cwd(), 'server', 'data'), 'players.json');
@@ -223,6 +235,108 @@ function friendSummary(username: string, visibleToFriend = false): FriendSummary
 }
 function sendToAccount(username: string, message: ServerMessage): void {
   for (const [socket, owner] of authenticatedUsers) if (owner === username) send(socket, message);
+}
+function accountIsBusy(username: string): boolean {
+  for (const [socket, owner] of authenticatedUsers) {
+    if (owner === username && (socketPlayers.has(socket) || matchmakingQueue.has(socket))) return true;
+  }
+  return false;
+}
+function availableSocketForAccount(username: string, preferred?: WebSocket): WebSocket | null {
+  if (accountIsBusy(username)) return null;
+  if (preferred && authenticatedUsers.get(preferred) === username && preferred.readyState === WebSocket.OPEN) return preferred;
+  for (const [socket, owner] of authenticatedUsers) {
+    if (owner === username && socket.readyState === WebSocket.OPEN) return socket;
+  }
+  return null;
+}
+function notifyFriendChallenge(challenge: PendingFriendChallenge, status: Extract<ServerMessage, { type: 'friend-challenge-status' }>['status']): void {
+  const fromFriend = friendSummary(challenge.toUsername, true) ?? { username: challenge.toUsername, displayName: 'Enxadrista', avatar: 'preset:knight', online: isOnline(challenge.toUsername) };
+  const toFriend = friendSummary(challenge.fromUsername, true) ?? { username: challenge.fromUsername, displayName: 'Enxadrista', avatar: 'preset:knight', online: isOnline(challenge.fromUsername) };
+  const base = { type: 'friend-challenge-status' as const, challengeId: challenge.challengeId, status, expiresAt: challenge.expiresAt };
+  sendToAccount(challenge.fromUsername, { ...base, friend: fromFriend });
+  sendToAccount(challenge.toUsername, { ...base, friend: toFriend });
+}
+function finishFriendChallenge(challengeId: string, status: Extract<ServerMessage, { type: 'friend-challenge-status' }>['status']): void {
+  const challenge = pendingFriendChallenges.get(challengeId);
+  if (!challenge) return;
+  pendingFriendChallenges.delete(challengeId);
+  clearTimeout(challenge.timer);
+  notifyFriendChallenge(challenge, status);
+}
+function cancelFriendChallengesForAccount(username: string, status: 'cancelled' | 'unavailable' = 'cancelled'): void {
+  for (const challenge of [...pendingFriendChallenges.values()]) {
+    if (challenge.fromUsername === username || challenge.toUsername === username) finishFriendChallenge(challenge.challengeId, status);
+  }
+}
+function cancelFriendChallengesBetween(first: string, second: string): void {
+  for (const challenge of [...pendingFriendChallenges.values()]) {
+    if ((challenge.fromUsername === first && challenge.toUsername === second) || (challenge.fromUsername === second && challenge.toUsername === first)) {
+      finishFriendChallenge(challenge.challengeId, 'cancelled');
+    }
+  }
+}
+function challengeFriend(socket: WebSocket, message: Extract<ClientMessage, { type: 'friend-challenge' }>): void {
+  const fromUsername = authenticatedUsers.get(socket);
+  const fromAccount = accountForSocket(socket);
+  const toUsername = message.username.toLowerCase();
+  const toAccount = accounts.get(toUsername);
+  if (!fromUsername || !fromAccount) { send(socket, { type: 'friend-notice', message: 'Entre na sua conta para desafiar um amigo.' }); return; }
+  if (!toAccount || toUsername === fromUsername || !(fromAccount.friends ?? []).includes(toUsername) || !(toAccount.friends ?? []).includes(fromUsername)) {
+    send(socket, { type: 'friend-notice', message: 'Desafios diretos estão disponíveis apenas entre amigos.' }); return;
+  }
+  if (availableSocketForAccount(fromUsername, socket) !== socket) {
+    send(socket, { type: 'friend-notice', message: 'Saia da partida ou da fila atual antes de enviar outro desafio.' }); return;
+  }
+  if (!isOnline(toUsername)) { send(socket, { type: 'friend-notice', message: 'Esse amigo está offline agora.' }); return; }
+  if (!availableSocketForAccount(toUsername)) { send(socket, { type: 'friend-notice', message: 'Esse amigo já está em uma partida ou procurando adversário.' }); return; }
+  if ([...pendingFriendChallenges.values()].some((challenge) => challenge.fromUsername === fromUsername && challenge.toUsername === toUsername)) {
+    send(socket, { type: 'friend-notice', message: 'Você já enviou um desafio para esse amigo.' }); return;
+  }
+  if (pendingFriendChallenges.size >= 1_000) { send(socket, { type: 'friend-notice', message: 'Há muitos desafios pendentes. Tente novamente em instantes.' }); return; }
+
+  const challengeId = randomBytes(18).toString('base64url');
+  const expiresAt = Date.now() + 60_000;
+  const challenge = {
+    challengeId, fromUsername, toUsername, fromSocket: socket, fromClientId: message.clientId,
+    timeControl: message.timeControl, colorPreference: message.colorPreference, expiresAt,
+    timer: setTimeout(() => finishFriendChallenge(challengeId, 'expired'), 60_000),
+  } satisfies PendingFriendChallenge;
+  challenge.timer.unref();
+  pendingFriendChallenges.set(challengeId, challenge);
+  const challenger = friendSummary(fromUsername, true);
+  if (!challenger) { finishFriendChallenge(challengeId, 'unavailable'); return; }
+  sendToAccount(toUsername, { type: 'friend-challenge', invite: { challengeId, challenger, timeControl: challenge.timeControl, colorPreference: challenge.colorPreference, expiresAt } });
+  send(socket, { type: 'friend-challenge-status', challengeId, status: 'sent', friend: friendSummary(toUsername, true) ?? { username: toUsername, displayName: 'Enxadrista', avatar: 'preset:knight', online: true }, expiresAt });
+}
+function respondToFriendChallenge(socket: WebSocket, message: Extract<ClientMessage, { type: 'friend-challenge-response' }>): void {
+  const challenge = pendingFriendChallenges.get(message.challengeId);
+  const username = authenticatedUsers.get(socket);
+  if (!challenge || !username || challenge.toUsername !== username) { send(socket, { type: 'friend-notice', message: 'Esse desafio não está mais disponível.' }); return; }
+  if (Date.now() >= challenge.expiresAt) { finishFriendChallenge(challenge.challengeId, 'expired'); return; }
+  if (!message.accept) { finishFriendChallenge(challenge.challengeId, 'declined'); return; }
+  const fromSocket = availableSocketForAccount(challenge.fromUsername, challenge.fromSocket);
+  const toSocket = availableSocketForAccount(challenge.toUsername, socket);
+  if (!fromSocket || !toSocket || !(accounts.get(challenge.fromUsername)?.friends ?? []).includes(challenge.toUsername)) {
+    finishFriendChallenge(challenge.challengeId, 'unavailable');
+    send(socket, { type: 'friend-notice', message: 'Um dos jogadores não está mais disponível para a partida.' });
+    return;
+  }
+
+  pendingFriendChallenges.delete(challenge.challengeId);
+  clearTimeout(challenge.timer);
+  let inviterColor: Color = challenge.colorPreference === 'white' ? 'w' : challenge.colorPreference === 'black' ? 'b' : randomInt(0, 2) === 0 ? 'w' : 'b';
+  const whiteSocket = inviterColor === 'w' ? fromSocket : toSocket;
+  const whiteClientId = inviterColor === 'w' ? challenge.fromClientId : message.clientId;
+  const blackSocket = inviterColor === 'w' ? toSocket : fromSocket;
+  const blackClientId = inviterColor === 'w' ? message.clientId : challenge.fromClientId;
+  const room = createRoom(whiteSocket, whiteClientId, challenge.timeControl, blackSocket, blackClientId);
+  notifyFriendChallenge(challenge, room ? 'accepted' : 'unavailable');
+}
+function cancelFriendChallenge(socket: WebSocket, challengeId: string): void {
+  const challenge = pendingFriendChallenges.get(challengeId);
+  if (!challenge || authenticatedUsers.get(socket) !== challenge.fromUsername) { send(socket, { type: 'friend-notice', message: 'Esse desafio não pode mais ser cancelado.' }); return; }
+  finishFriendChallenge(challengeId, 'cancelled');
 }
 function friendsData(username: string): Extract<ServerMessage, { type: 'friends-data' }> {
   const account = accounts.get(username)!;
@@ -488,34 +602,17 @@ async function removeFriend(socket: WebSocket, requestedUsername: string): Promi
   account.friends = (previousAccountFriends ?? []).filter((friend) => friend !== key);
   other.friends = (other.friends ?? []).filter((friend) => friend !== username);
   if (!(await persistAccounts([account, other]))) { account.friends = previousAccountFriends; other.friends = previousOtherFriends; send(socket, { type: 'friend-notice', message: 'Não foi possível remover o amigo. Tente novamente.' }); return; }
+  cancelFriendChallengesBetween(username, key);
   refreshFriendNetwork(username);
   refreshFriendNetwork(key);
   send(socket, { type: 'friend-notice', message: 'Amigo removido da sua lista.' });
-}
-
-function inviteFriend(socket: WebSocket, requestedUsername: string, code: string): void {
-  const username = authenticatedUsers.get(socket);
-  const key = requestedUsername.trim().toLowerCase();
-  const account = username ? accounts.get(username) : undefined;
-  const target = accounts.get(key);
-  const entry = socketPlayers.get(socket);
-  const room = entry ? rooms.get(entry.roomCode) : undefined;
-  if (!username || !account || !(account.friends ?? []).includes(key)) { send(socket, { type: 'friend-notice', message: 'Adicione esse jogador como amigo antes do convite.' }); return; }
-  if (!entry || !room || room.code !== code || room.ready || room.players[entry.color]?.socket !== socket) {
-    send(socket, { type: 'friend-notice', message: 'Crie uma nova sala antes de convidar um amigo.' });
-    return;
-  }
-  if (!target || !isOnline(key)) { send(socket, { type: 'friend-notice', message: 'Esse amigo está offline agora.' }); return; }
-  const inviter = friendSummary(username, true);
-  if (!inviter) return;
-  sendToAccount(key, { type: 'friend-invite', invite: { ...inviter, code } });
-  send(socket, { type: 'friend-notice', message: 'Convite enviado para ' + target.profile.displayName + '.' });
 }
 
 async function logout(socket: WebSocket): Promise<void> {
   const tokenHash = socketSessionHashes.get(socket);
   const key = authenticatedUsers.get(socket);
   const account = key ? accounts.get(key) : undefined;
+  if (key) cancelFriendChallengesForAccount(key);
   if (tokenHash) {
     sessionOwners.delete(tokenHash);
     if (account) {
@@ -623,20 +720,20 @@ function notifyReady(room: Room): void {
   activateClock(room, 'w');
 }
 
-function createRoom(whiteSocket: WebSocket, whiteClientId: string, timeControl: TimeControlSettings = NO_TIME_CONTROL, blackSocket?: WebSocket, blackClientId?: string): Room | null {
+function createRoom(whiteSocket: WebSocket, whiteClientId: string, timeControl: TimeControlSettings, blackSocket: WebSocket, blackClientId: string): Room | null {
   if (rooms.size >= 500) {
     send(whiteSocket, { type: 'error', message: 'O servidor atingiu o limite temporário de salas. Tente novamente em instantes.' });
-    if (blackSocket) send(blackSocket, { type: 'error', message: 'O servidor atingiu o limite temporário de salas. Tente novamente em instantes.' });
+    send(blackSocket, { type: 'error', message: 'O servidor atingiu o limite temporário de salas. Tente novamente em instantes.' });
     return null;
   }
-  if (socketPlayers.has(whiteSocket) || (blackSocket && socketPlayers.has(blackSocket))) {
+  if (socketPlayers.has(whiteSocket) || socketPlayers.has(blackSocket)) {
     send(whiteSocket, { type: 'error', message: 'Saia da partida atual antes de criar outra sala.' });
-    if (blackSocket) send(blackSocket, { type: 'error', message: 'Saia da partida atual antes de criar outra sala.' });
+    send(blackSocket, { type: 'error', message: 'Saia da partida atual antes de criar outra sala.' });
     return null;
   }
   const code = roomCode();
   const whiteAccount = accountForSocket(whiteSocket);
-  const blackAccount = blackSocket ? accountForSocket(blackSocket) : undefined;
+  const blackAccount = accountForSocket(blackSocket);
   const room: Room = {
     code, position: createInitialPosition(), players: { w: { clientId: whiteClientId, username: whiteAccount?.username.toLowerCase() ?? '', color: 'w', socket: whiteSocket }, b: null },
     ready: false, drawOfferBy: null, ended: false, disconnectTimers: {}, timeControl: { ...timeControl },
@@ -645,36 +742,10 @@ function createRoom(whiteSocket: WebSocket, whiteClientId: string, timeControl: 
   };
   socketPlayers.set(whiteSocket, { roomCode: code, color: 'w' });
   rooms.set(code, room);
-  if (blackSocket && blackClientId) {
-    room.players.b = { clientId: blackClientId, username: blackAccount?.username.toLowerCase() ?? '', color: 'b', socket: blackSocket };
-    socketPlayers.set(blackSocket, { roomCode: code, color: 'b' });
-    notifyReady(room);
-  } else send(whiteSocket, { type: 'room-created', code, color: 'w', timeControl: room.timeControl });
-  return room;
-}
-
-function joinRoom(socket: WebSocket, clientId: string, rawCode: string): void {
-  const account = accountForSocket(socket);
-  if (!account) { send(socket, { type: 'error', message: 'Entre na sua conta para entrar em uma sala.' }); return; }
-  const code = rawCode.toUpperCase();
-  const currentRoom = socketPlayers.get(socket);
-  if (currentRoom && currentRoom.roomCode !== code) { send(socket, { type: 'error', message: 'Saia da partida atual antes de entrar em outra sala.' }); return; }
-  const room = rooms.get(code);
-  if (!room) { send(socket, { type: 'error', message: 'Sala não encontrada ou já encerrada.' }); return; }
-  const existing = room.players.w?.clientId === clientId ? room.players.w : room.players.b?.clientId === clientId ? room.players.b : null;
-  if (existing) {
-    if (existing.username !== account.username.toLowerCase()) { send(socket, { type: 'error', message: 'Entre com a conta que criou essa sessão.' }); return; }
-    bindPlayer(room, existing, socket);
-    send(socket, { type: 'snapshot', code, color: existing.color, position: room.position, players: profilesForRoom(room, existing.color), opponentConnected: Boolean(room.players[existing.color === 'w' ? 'b' : 'w']?.socket), timeControl: room.timeControl });
-    send(socket, { type: 'clock-state', clocks: { ...room.clocks }, activeColor: room.clockActiveColor });
-    const opponent = room.players[existing.color === 'w' ? 'b' : 'w'];
-    send(opponent?.socket ?? null, { type: 'opponent-reconnected', color: existing.color });
-    return;
-  }
-  if (room.ready || room.players.b) { send(socket, { type: 'error', message: 'Esta sala já está completa.' }); return; }
-  room.players.b = { clientId, username: account.username.toLowerCase(), color: 'b', socket };
-  socketPlayers.set(socket, { roomCode: code, color: 'b' });
+  room.players.b = { clientId: blackClientId, username: blackAccount?.username.toLowerCase() ?? '', color: 'b', socket: blackSocket };
+  socketPlayers.set(blackSocket, { roomCode: code, color: 'b' });
   notifyReady(room);
+  return room;
 }
 
 function resumeRoom(socket: WebSocket, clientId: string, code: string): void {
@@ -723,7 +794,7 @@ function finishGame(room: Room, reason: string, winner: Color | null): void {
   cleanup.unref();
 }
 
-function handleRoomMessage(socket: WebSocket, message: Exclude<ClientMessage, { type: 'register' | 'login' | 'resume-auth' | 'profile-update' | 'experience-assessment' | 'logout' | 'create-room' | 'join-room' | 'matchmake' | 'resume' }>): void {
+function handleRoomMessage(socket: WebSocket, message: Exclude<ClientMessage, { type: 'register' | 'login' | 'resume-auth' | 'profile-update' | 'experience-assessment' | 'logout' | 'friend-challenge' | 'friend-challenge-response' | 'friend-challenge-cancel' | 'friends-list' | 'friend-request' | 'friend-response' | 'friend-remove' | 'matchmake' | 'resume' }>): void {
   const entry = socketPlayers.get(socket);
   if (!entry) { send(socket, { type: 'rejected', reason: 'Entre em uma sala antes de jogar.' }); return; }
   const room = rooms.get(entry.roomCode);
@@ -804,16 +875,16 @@ async function handleMessage(socket: WebSocket, raw: unknown): Promise<void> {
   if (message.type === 'friend-request') { await requestFriend(socket, message.username); return; }
   if (message.type === 'friend-response') { await respondFriend(socket, message.username, message.accept); return; }
   if (message.type === 'friend-remove') { await removeFriend(socket, message.username); return; }
-  if (message.type === 'friend-invite') { inviteFriend(socket, message.username, message.code); return; }
+  if (message.type === 'friend-challenge') { challengeFriend(socket, message); return; }
+  if (message.type === 'friend-challenge-response') { respondToFriendChallenge(socket, message); return; }
+  if (message.type === 'friend-challenge-cancel') { cancelFriendChallenge(socket, message.challengeId); return; }
   matchmakingQueue.delete(socket);
   if (message.type === 'leave-room') { leaveRoom(socket); return; }
-  if (!accountForSocket(socket) && (message.type === 'create-room' || message.type === 'join-room' || message.type === 'matchmake' || message.type === 'resume')) {
+  if (!accountForSocket(socket) && (message.type === 'matchmake' || message.type === 'resume')) {
     send(socket, { type: 'error', message: 'Entre na sua conta antes de jogar online.' });
     return;
   }
   switch (message.type) {
-    case 'create-room': createRoom(socket, message.clientId, message.timeControl ?? NO_TIME_CONTROL); return;
-    case 'join-room': joinRoom(socket, message.clientId, message.code); return;
     case 'resume': resumeRoom(socket, message.clientId, message.code); return;
     case 'matchmake': {
       const requestedTime = message.timeControl ?? NO_TIME_CONTROL;
@@ -887,7 +958,14 @@ webSocketServer.on('connection', (socket) => {
     socketPlayers.delete(socket);
     authenticatedUsers.delete(socket);
     socketSessionHashes.delete(socket);
-    if (accountUsername) refreshFriendNetwork(accountUsername);
+    if (accountUsername) {
+      for (const challenge of [...pendingFriendChallenges.values()]) {
+        if (challenge.fromSocket === socket || (challenge.toUsername === accountUsername && !isOnline(accountUsername))) {
+          finishFriendChallenge(challenge.challengeId, 'cancelled');
+        }
+      }
+      refreshFriendNetwork(accountUsername);
+    }
     if (!entry) return;
     const room = rooms.get(entry.roomCode);
     if (!room) return;

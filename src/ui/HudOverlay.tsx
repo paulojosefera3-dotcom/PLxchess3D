@@ -27,7 +27,7 @@ const formatClock = (milliseconds: number, enabled: boolean) => {
   return `${Math.floor(milliseconds / 60_000).toString().padStart(2, '0')}:${Math.floor((milliseconds % 60_000) / 1000).toString().padStart(2, '0')}`;
 };
 
-export function HudOverlay() {
+export function HudOverlay({ onOpenFriends }: { onOpenFriends: () => void }) {
   const position = useGameStore((state) => state.position);
   const combat = useGameStore((state) => state.combat);
   const mode = useGameStore((state) => state.mode); const difficulty = useGameStore((state) => state.difficulty);
@@ -105,7 +105,7 @@ export function HudOverlay() {
         <BoardThemePicker />
       </details>
       <AccountPanel />
-      <MultiplayerPanel />
+      <MultiplayerPanel onOpenFriends={onOpenFriends} />
       <div className="camera-controls">
         <span className="eyebrow">CÂMERA · LIVRE</span>
         <p className="camera-help">Arraste para orbitar · roda ou pinça para aproximar · botão direito para mover</p>

@@ -9,6 +9,7 @@ import { HubPage, DAILY_PUZZLE } from './ui/HubPages';
 import type { AppPage, LocalGameMode } from './ui/navigation';
 import { NO_TIME_CONTROL, type TimeControlSettings } from './chess/timeControls';
 import { FirstLoginExperienceModal } from './auth/FirstLoginExperienceModal';
+import { FriendChallengeInbox } from './ui/FriendChallengeInbox';
 
 const SceneCanvas = lazy(() => import('./scene/SceneCanvas').then((module) => ({ default: module.SceneCanvas })));
 
@@ -70,7 +71,7 @@ export default function App() {
   const gameView = <div className="game-shell">
     <div className="game-toolbar"><button className="subtle-button" onClick={() => setPage('play')}>← Voltar ao lobby</button><span>{activePuzzle ? 'PROBLEMA DO DIA' : mode === 'online' ? 'PARTIDA ONLINE' : mode === 'ai' ? 'PARTIDA CONTRA BOT' : 'PARTIDA LOCAL'}</span><span className="fixed-camera-label">◉ Câmera livre · arraste para girar</span></div>
     {activePuzzle && <div className={`puzzle-live-note ${puzzleNotice.startsWith('Correto') ? 'puzzle-solved' : puzzleNotice.startsWith('Esse lance') ? 'puzzle-wrong' : ''}`}><span>{puzzleNotice.startsWith('Correto') ? '✓' : '✦'}</span><p>{puzzleNotice}</p>{puzzleNotice.startsWith('Esse lance') && <button className="text-button" onClick={() => startPuzzle(activePuzzle)}>Tentar de novo</button>}</div>}
-    <main className="workspace"><section className="arena-area" aria-label="Tabuleiro de xadrez tridimensional"><Suspense fallback={<div className="scene-loading" role="status">Preparando o tabuleiro 3D…</div>}><SceneCanvas /></Suspense></section><HudOverlay /></main>
+    <main className="workspace"><section className="arena-area" aria-label="Tabuleiro de xadrez tridimensional"><Suspense fallback={<div className="scene-loading" role="status">Preparando o tabuleiro 3D…</div>}><SceneCanvas /></Suspense></section><HudOverlay onOpenFriends={() => setPage('friends')} /></main>
   </div>;
 
   return <div className="app-shell">
@@ -78,7 +79,7 @@ export default function App() {
     <HubPage page={page} navigate={navigate} startGame={startGame} startPuzzle={startPuzzle} gameView={gameView} />
     <PromotionModal />
     <FirstLoginExperienceModal />
+    <FriendChallengeInbox />
     <OnlineBridge />
   </div>;
 }
-

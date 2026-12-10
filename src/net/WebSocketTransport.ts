@@ -2,6 +2,7 @@ import type { ClientMessage, ServerMessage, TransportEvent } from './types';
 import type { CreateAccountPayload, EditablePlayerProfile } from '../auth/types';
 import type { MultiplayerTransport } from './MultiplayerTransport';
 import { NO_TIME_CONTROL, type TimeControlSettings } from '../chess/timeControls';
+import type { ChallengeColorPreference } from './types';
 
 const CLIENT_ID_KEY = 'chessbound.clientId';
 const ROOM_CODE_KEY = 'chessbound.roomCode';
@@ -20,8 +21,8 @@ const getOrCreateClientId = (): string => {
 };
 
 const serverMessageTypes = new Set<ServerMessage['type']>([
-  'auth-ok', 'auth-error', 'profile-saved', 'logged-out', 'room-created', 'room-ready', 'snapshot', 'queued', 'move', 'draw-offer', 'opponent-profile', 'opponent-disconnected',
-  'opponent-reconnected', 'game-over', 'room-left', 'friends-data', 'friend-notice', 'friend-invite', 'clock-state', 'rejected', 'error',
+  'auth-ok', 'auth-error', 'profile-saved', 'logged-out', 'room-ready', 'snapshot', 'queued', 'move', 'draw-offer', 'opponent-profile', 'opponent-disconnected',
+  'opponent-reconnected', 'game-over', 'room-left', 'friends-data', 'friend-notice', 'friend-challenge', 'friend-challenge-status', 'clock-state', 'rejected', 'error',
 ]);
 
 function decodeServerMessage(data: unknown): ServerMessage | null {
@@ -63,7 +64,7 @@ export class WebSocketTransport implements MultiplayerTransport {
       if (this.authToken) this.sendRaw({ type: 'resume-auth', token: this.authToken });
       const actions = this.pending.splice(0);
       actions.forEach((action) => this.sendRaw(action));
-      const hasRoomIntent = actions.some((action) => action.type === 'create-room' || action.type === 'join-room' || action.type === 'matchmake');
+      const hasRoomIntent = actions.some((action) => action.type === 'matchmake' || (action.type === 'friend-challenge-response' && action.accept));
       if (!hasRoomIntent && this.roomCode) this.sendRaw({ type: 'resume', clientId: this.clientId, code: this.roomCode });
     };
     this.socket.onmessage = (message) => {
@@ -72,7 +73,7 @@ export class WebSocketTransport implements MultiplayerTransport {
       if (event.type === 'auth-ok') { this.authToken = event.token; getStorage()?.setItem(AUTH_TOKEN_KEY, event.token); }
       if (event.type === 'auth-error' && event.clearToken) { this.authToken = null; getStorage()?.removeItem(AUTH_TOKEN_KEY); }
       if (event.type === 'logged-out') { this.authToken = null; getStorage()?.removeItem(AUTH_TOKEN_KEY); }
-      if (event.type === 'room-created' || event.type === 'room-ready' || event.type === 'snapshot') this.rememberRoom(event.code);
+      if (event.type === 'room-ready' || event.type === 'snapshot') this.rememberRoom(event.code);
       if (event.type === 'room-left') this.rememberRoom(null);
       this.emit(event);
     };
@@ -84,15 +85,16 @@ export class WebSocketTransport implements MultiplayerTransport {
     this.socket.onerror = () => this.socket?.close();
   }
 
-  createRoom(timeControl: TimeControlSettings = NO_TIME_CONTROL): void { this.command({ type: 'create-room', clientId: this.clientId, timeControl }); }
-  joinRoom(code: string): void {
-    const normalized = code.trim().toUpperCase();
-    if (!/^[A-Z0-9]{4,8}$/.test(normalized)) { this.emit({ type: 'error', message: 'Use um código de sala entre 4 e 8 letras ou números.' }); return; }
-    this.command({ type: 'join-room', clientId: this.clientId, code: normalized });
+  challengeFriend(username: string, timeControl: TimeControlSettings, colorPreference: ChallengeColorPreference): void {
+    this.command({ type: 'friend-challenge', username, clientId: this.clientId, timeControl, colorPreference });
   }
+  respondToFriendChallenge(challengeId: string, accept: boolean): void {
+    this.command({ type: 'friend-challenge-response', challengeId, accept, clientId: this.clientId });
+  }
+  cancelFriendChallenge(challengeId: string): void { this.command({ type: 'friend-challenge-cancel', challengeId }); }
   matchmaking(timeControl: TimeControlSettings = NO_TIME_CONTROL): void { this.command({ type: 'matchmake', clientId: this.clientId, timeControl }); }
   leaveRoom(): void { this.command({ type: 'leave-room' }); this.rememberRoom(null); }
-  send(message: Exclude<ClientMessage, { type: 'create-room' | 'join-room' | 'matchmake' | 'resume' }>): void { this.command(message); }
+  send(message: Exclude<ClientMessage, { type: 'friend-challenge' | 'friend-challenge-response' | 'friend-challenge-cancel' | 'matchmake' | 'resume' }>): void { this.command(message); }
   register(account: CreateAccountPayload): void { this.command({ type: 'register', account }); }
   login(username: string, password: string): void { this.command({ type: 'login', username, password }); }
   updateProfile(profile: EditablePlayerProfile): void { this.command({ type: 'profile-update', profile }); }

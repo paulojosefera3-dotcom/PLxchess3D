@@ -7,6 +7,7 @@ import { isChessExperienceLevel } from '../auth/experience';
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isClientId = (value: unknown): value is string => typeof value === 'string' && value.length >= 8 && value.length <= 128;
 const isCode = (value: unknown): value is string => typeof value === 'string' && /^[A-Z0-9]{4,8}$/i.test(value);
+const isChallengeId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 
 export function parseClientMessage(value: unknown): ClientMessage | null {
   if (!isRecord(value) || typeof value.type !== 'string') return null;
@@ -33,13 +34,17 @@ export function parseClientMessage(value: unknown): ClientMessage | null {
       ? { type: 'friend-response', username: value.username, accept: value.accept } : null;
     case 'friend-remove': return typeof value.username === 'string' && /^[A-Za-z0-9_]{3,20}$/.test(value.username)
       ? { type: 'friend-remove', username: value.username } : null;
-    case 'friend-invite': return typeof value.username === 'string' && /^[A-Za-z0-9_]{3,20}$/.test(value.username) && isCode(value.code)
-      ? { type: 'friend-invite', username: value.username, code: value.code.toUpperCase() } : null;
-    case 'create-room': {
-      const timeControl = value.timeControl === undefined ? NO_TIME_CONTROL : parseTimeControl(value.timeControl);
-      return isClientId(value.clientId) && timeControl ? { type: 'create-room', clientId: value.clientId, timeControl } : null;
+    case 'friend-challenge': {
+      const timeControl = parseTimeControl(value.timeControl);
+      const colorPreference = value.colorPreference;
+      return typeof value.username === 'string' && /^[A-Za-z0-9_]{3,20}$/.test(value.username) && isClientId(value.clientId)
+        && timeControl && (colorPreference === 'white' || colorPreference === 'black' || colorPreference === 'random')
+        ? { type: 'friend-challenge', username: value.username, clientId: value.clientId, timeControl, colorPreference } : null;
     }
-    case 'join-room': return isClientId(value.clientId) && isCode(value.code) ? { type: 'join-room', clientId: value.clientId, code: value.code.toUpperCase() } : null;
+    case 'friend-challenge-response': return isChallengeId(value.challengeId) && typeof value.accept === 'boolean' && isClientId(value.clientId)
+      ? { type: 'friend-challenge-response', challengeId: value.challengeId, accept: value.accept, clientId: value.clientId } : null;
+    case 'friend-challenge-cancel': return isChallengeId(value.challengeId)
+      ? { type: 'friend-challenge-cancel', challengeId: value.challengeId } : null;
     case 'matchmake': {
       const timeControl = value.timeControl === undefined ? NO_TIME_CONTROL : parseTimeControl(value.timeControl);
       return isClientId(value.clientId) && timeControl ? { type: 'matchmake', clientId: value.clientId, timeControl } : null;
@@ -59,4 +64,3 @@ export function parseClientMessage(value: unknown): ClientMessage | null {
     default: return null;
   }
 }
-

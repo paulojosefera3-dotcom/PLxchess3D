@@ -7,12 +7,6 @@ import { subscribeMultiplayerActions } from './commandBus';
 import { useMultiplayerStore } from './multiplayerStore';
 import type { MultiplayerRequest, ServerMessage } from './types';
 
-const setRoomQuery = (code: string | null) => {
-  const url = new URL(window.location.href);
-  if (code) url.searchParams.set('room', code); else url.searchParams.delete('room');
-  window.history.replaceState({}, '', url);
-};
-
 export function OnlineBridge() {
   useEffect(() => {
     let queuedMoves: Extract<ServerMessage, { type: 'move' }>[] = [];
@@ -45,12 +39,7 @@ export function OnlineBridge() {
       }
     };
 
-    const currentUrlCode = new URLSearchParams(window.location.search).get('room');
-    // A sala do link só é enviada depois da autenticação. Isso também evita que
-    // o auto-resume de uma sala antiga e o convite concorram na mesma conexão.
-    let inviteJoinSent = Boolean(currentUrlCode && useProfileStore.getState().profile);
-    if (currentUrlCode && inviteJoinSent) multiplayerTransport.joinRoom(currentUrlCode);
-    else multiplayerTransport.connect();
+    multiplayerTransport.connect();
 
     const unsubscribeTransport = multiplayerTransport.subscribe((event) => {
       if (event.type === 'connection') {
@@ -71,11 +60,6 @@ export function OnlineBridge() {
           const ownColor = useGameStore.getState().onlineColor;
           if (ownColor) useMultiplayerStore.getState().update({ players: { ...useMultiplayerStore.getState().players, [ownColor]: event.profile } });
           update({ error: null, message: `Bem-vindo, ${event.profile.displayName}.` });
-          const invite = new URLSearchParams(window.location.search).get('room');
-          if (invite && !inviteJoinSent && !useMultiplayerStore.getState().roomCode) {
-            inviteJoinSent = true;
-            multiplayerTransport.joinRoom(invite);
-          }
           break;
         }
         case 'auth-error':
@@ -90,17 +74,6 @@ export function OnlineBridge() {
           break;
         }
         case 'logged-out': useProfileStore.getState().clearProfile(); break;
-        case 'room-created': {
-          const inviteTarget = useMultiplayerStore.getState().pendingFriendInvite;
-          if (inviteTarget) {
-            useMultiplayerStore.getState().update({ pendingFriendInvite: null });
-            multiplayerTransport.send({ type: 'friend-invite', username: inviteTarget, code: event.code });
-          }
-          useGameStore.getState().setOnlineSession(event.color, false, true, event.timeControl);
-          setRoomQuery(event.code);
-          update({ status: 'waiting', roomCode: event.code, color: event.color, players: { ...useMultiplayerStore.getState().players, [event.color]: useProfileStore.getState().profile }, opponentConnected: false, error: null, message: 'Sala criada. Compartilhe o código para iniciar.' });
-          break;
-        }
         case 'room-ready': case 'snapshot': {
           const ready = event.type === 'room-ready' || event.opponentConnected;
           useGameStore.getState().setOnlineSession(event.color, ready, true, event.timeControl);
@@ -109,7 +82,6 @@ export function OnlineBridge() {
           pendingGameOver = null;
           pendingSnapshot = event.position;
           update({ status: ready ? 'playing' : 'waiting', roomCode: event.code, color: event.color, players: event.players, opponentConnected: ready, error: null, message: ready ? 'Partida online ativa.' : 'Aguardando o adversário reconectar…' });
-          setRoomQuery(event.code);
           pump();
           if (event.type === 'snapshot') multiplayerTransport.send({ type: 'turn-animation-done' });
           break;
@@ -125,9 +97,27 @@ export function OnlineBridge() {
         case 'opponent-profile': update({ players: { ...useMultiplayerStore.getState().players, [event.color]: event.profile } }); break;
         case 'friends-data': update({ friends: event.friends, incomingFriendRequests: event.incomingRequests, outgoingFriendRequests: event.outgoingRequests }); break;
         case 'friend-notice': update({ friendNotice: event.message }); break;
-        case 'friend-invite': {
-          const current = useMultiplayerStore.getState().friendInvites;
-          update({ friendInvites: [...current.filter((invite) => invite.code !== event.invite.code), event.invite], friendNotice: event.invite.displayName + ' enviou um convite de partida.' });
+        case 'friend-challenge': {
+          const current = useMultiplayerStore.getState().incomingChallenges;
+          update({ incomingChallenges: [...current.filter((invite) => invite.challengeId !== event.invite.challengeId), event.invite], friendNotice: `${event.invite.challenger.displayName} enviou um desafio de ${event.invite.timeControl.label}.` });
+          break;
+        }
+        case 'friend-challenge-status': {
+          const state = useMultiplayerStore.getState();
+          const wasOutgoing = state.outgoingChallenges.some((challenge) => challenge.challengeId === event.challengeId);
+          const outgoingChallenges = event.status === 'sent'
+            ? [...state.outgoingChallenges.filter((challenge) => challenge.challengeId !== event.challengeId), { challengeId: event.challengeId, friend: event.friend, expiresAt: event.expiresAt ?? Date.now() + 60_000 }]
+            : state.outgoingChallenges.filter((challenge) => challenge.challengeId !== event.challengeId);
+          const incomingChallenges = state.incomingChallenges.filter((challenge) => challenge.challengeId !== event.challengeId);
+          const messages = {
+            sent: `Desafio enviado para ${event.friend.displayName}.`,
+            accepted: `Partida com ${event.friend.displayName} iniciando.`,
+            declined: wasOutgoing ? `${event.friend.displayName} recusou o desafio.` : 'Você recusou o desafio.',
+            cancelled: wasOutgoing ? 'Desafio cancelado.' : 'O desafio foi cancelado.',
+            expired: 'O convite de desafio expirou.',
+            unavailable: 'Um dos jogadores não está mais disponível.',
+          };
+          update({ incomingChallenges, outgoingChallenges, friendNotice: messages[event.status] });
           break;
         }
         case 'opponent-disconnected': update({ status: 'waiting', opponentConnected: false, message: 'O adversário desconectou. Aguardando reconexão…' }); break;
@@ -144,7 +134,6 @@ export function OnlineBridge() {
           queuedMoves = []; pendingSnapshot = null; pendingGameOver = null;
           useGameStore.getState().clearOnlineSession();
           useMultiplayerStore.getState().reset();
-          setRoomQuery(null);
           break;
         case 'rejected':
           useGameStore.getState().setOnlineMovePending(false);
@@ -156,8 +145,6 @@ export function OnlineBridge() {
 
     const unsubscribeCommands = subscribeMultiplayerActions((request: MultiplayerRequest) => {
       switch (request.type) {
-        case 'create-room': multiplayerTransport.createRoom(useGameStore.getState().timeControl); break;
-        case 'join-room': if (request.code) multiplayerTransport.joinRoom(request.code); break;
         case 'matchmake': multiplayerTransport.matchmaking(useGameStore.getState().timeControl); break;
         case 'leave-room': queuedMoves = []; pendingSnapshot = null; pendingGameOver = null; multiplayerTransport.leaveRoom(); break;
         case 'move': if (request.move) multiplayerTransport.send({ type: 'move', move: request.move }); break;

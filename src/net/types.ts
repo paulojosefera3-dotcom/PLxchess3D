@@ -5,7 +5,16 @@ import type { ChessExperienceLevel } from '../auth/experience';
 
 export type DrawClaim = 'threefold' | 'fifty';
 export interface FriendSummary { username: string; displayName: string; avatar: string; online: boolean }
-export interface FriendInvite extends FriendSummary { code: string }
+export type ChallengeColorPreference = 'white' | 'black' | 'random';
+export interface FriendChallengeInvite {
+  challengeId: string;
+  challenger: FriendSummary;
+  timeControl: TimeControlSettings;
+  colorPreference: ChallengeColorPreference;
+  expiresAt: number;
+}
+export interface OutgoingFriendChallenge { challengeId: string; friend: FriendSummary; expiresAt: number }
+export type FriendChallengeStatus = 'sent' | 'accepted' | 'declined' | 'cancelled' | 'expired' | 'unavailable';
 
 export type ClientMessage =
   | { type: 'register'; account: CreateAccountPayload }
@@ -18,10 +27,10 @@ export type ClientMessage =
   | { type: 'friend-request'; username: string }
   | { type: 'friend-response'; username: string; accept: boolean }
   | { type: 'friend-remove'; username: string }
-  | { type: 'friend-invite'; username: string; code: string }
+  | { type: 'friend-challenge'; username: string; clientId: string; timeControl: TimeControlSettings; colorPreference: ChallengeColorPreference }
+  | { type: 'friend-challenge-response'; challengeId: string; accept: boolean; clientId: string }
+  | { type: 'friend-challenge-cancel'; challengeId: string }
   | { type: 'turn-animation-done' }
-  | { type: 'create-room'; clientId: string; timeControl?: TimeControlSettings }
-  | { type: 'join-room'; clientId: string; code: string }
   | { type: 'matchmake'; clientId: string; timeControl?: TimeControlSettings }
   | { type: 'resume'; clientId: string; code: string }
   | { type: 'leave-room' }
@@ -38,8 +47,8 @@ export type ServerMessage =
   | { type: 'logged-out' }
   | { type: 'friends-data'; friends: FriendSummary[]; incomingRequests: FriendSummary[]; outgoingRequests: FriendSummary[] }
   | { type: 'friend-notice'; message: string }
-  | { type: 'friend-invite'; invite: FriendInvite }
-  | { type: 'room-created'; code: string; color: Color; timeControl: TimeControlSettings }
+  | { type: 'friend-challenge'; invite: FriendChallengeInvite }
+  | { type: 'friend-challenge-status'; challengeId: string; status: FriendChallengeStatus; friend: FriendSummary; expiresAt?: number }
   | { type: 'room-ready'; code: string; color: Color; position: Position; players: Record<Color, PlayerProfile | null>; timeControl: TimeControlSettings }
   | { type: 'snapshot'; code: string; color: Color; position: Position; players: Record<Color, PlayerProfile | null>; opponentConnected: boolean; timeControl: TimeControlSettings }
   | { type: 'clock-state'; clocks: Record<Color, number>; activeColor: Color | null }
@@ -60,11 +69,12 @@ export type TransportEvent = ServerMessage | { type: 'connection'; status: Trans
 export interface MultiplayerTransport {
   subscribe(listener: (event: TransportEvent) => void): () => void;
   connect(): void;
-  createRoom(timeControl?: TimeControlSettings): void;
-  joinRoom(code: string): void;
+  challengeFriend(username: string, timeControl: TimeControlSettings, colorPreference: ChallengeColorPreference): void;
+  respondToFriendChallenge(challengeId: string, accept: boolean): void;
+  cancelFriendChallenge(challengeId: string): void;
   matchmaking(timeControl?: TimeControlSettings): void;
   leaveRoom(): void;
-  send(message: Exclude<ClientMessage, { type: 'create-room' | 'join-room' | 'matchmake' | 'resume' }>): void;
+  send(message: Exclude<ClientMessage, { type: 'friend-challenge' | 'friend-challenge-response' | 'friend-challenge-cancel' | 'matchmake' | 'resume' }>): void;
   register(account: CreateAccountPayload): void;
   login(username: string, password: string): void;
   updateProfile(profile: EditablePlayerProfile): void;
@@ -73,9 +83,7 @@ export interface MultiplayerTransport {
 }
 
 export interface MultiplayerRequest {
-  type: 'create-room' | 'join-room' | 'matchmake' | 'leave-room' | 'move' | 'resign' | 'offer-draw' | 'accept-draw' | 'claim-draw';
-  code?: string;
+  type: 'matchmake' | 'leave-room' | 'move' | 'resign' | 'offer-draw' | 'accept-draw' | 'claim-draw';
   move?: ChessMove;
   claim?: DrawClaim;
 }
-

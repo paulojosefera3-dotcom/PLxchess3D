@@ -138,12 +138,9 @@ button { color: inherit; }
 .network-live { background: #79d5a9; box-shadow: 0 0 9px #79d5a9aa; }
 .network-status { color: #e4ddd1; font-size: 10px; font-weight: 600; }
 .online-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.online-actions button, .join-room-form button, .share-row button { min-height: 32px; padding: 0 8px; font-size: 9px; }
-.join-room-form, .share-row { display: flex; gap: 6px; min-width: 0; }
-.join-room-form input, .share-row input { min-width: 0; flex: 1; height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 5px; outline: 0; background: #101016; color: #e0d6c4; font: 9px ui-monospace, SFMono-Regular, Consolas, monospace; }
-.join-room-form input:focus, .share-row input:focus { border-color: #d7ae70aa; }
-.room-code-line { display: flex; align-items: center; gap: 7px; color: #a29ba1; font-size: 9px; }
-.room-code-line strong { margin-right: auto; color: var(--gold); font: 700 16px 'Barlow Condensed', sans-serif; letter-spacing: .17em; }
+.online-actions button { min-height: 32px; padding: 0 8px; font-size: 9px; }
+.room-summary-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #a29ba1; font-size: 9px; }
+.room-summary-line strong { overflow: hidden; color: #e5dfd2; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .online-message, .copy-message { margin: 0; color: #a9a1a4; font-size: 8px; line-height: 1.45; }
 .copy-message { color: var(--mint); }
 .leave-online { width: 100%; min-height: 29px; }
@@ -297,8 +294,7 @@ button { color: inherit; }
   .duel-banner { top: 24%; }
   .history-table { max-height: 175px; }
   .control-panel button, .control-panel select, .control-panel input { min-height: 38px; }
-  .online-actions button, .join-room-form button, .share-row button { min-height: 40px; }
-  .join-room-form input, .share-row input { height: 40px; font-size: 11px; }
+  .online-actions button { min-height: 40px; }
 }
 
 /* Time controls and a quieter home dashboard */
@@ -319,7 +315,7 @@ button { color: inherit; }
 .home-shortcuts button > span { grid-row: 1 / span 2; color: #a6c57e; font-size: 19px; }
 .home-shortcuts strong { font-size: 10px; }
 .home-shortcuts small { color: #8e8b82; font-size: 8px; }
-.online-session .room-code-line + .room-code-line { margin-top: 5px; }
+.online-session .room-summary-line + .room-summary-line { margin-top: 5px; }
 @media (max-width: 720px) {
   .time-control-setup { grid-template-columns: 1fr; gap: 12px; }
   .home-shortcuts { grid-template-columns: 1fr; }
@@ -407,6 +403,29 @@ button { color: inherit; }
 .friends-locked { max-width: 550px; margin: 8vh auto; }
 .friends-locked h1 { margin: 6px 0 0; font: 700 31px 'Barlow Condensed',sans-serif; }
 .friend-privacy-note { color: #77756e; font-size: 9px; line-height: 1.6; }
+.challenge-setup-dialog { width: min(490px, 100%); }
+.challenge-setup-dialog > p { margin: 8px 0 18px; }
+.challenge-opponent { display: flex; align-items: center; gap: 11px; margin-top: 16px; }
+.challenge-opponent h2 { margin: 0 0 2px; }
+.challenge-opponent span { color: #938e84; font-size: 10px; }
+.challenge-color-field { display: block; margin-top: 14px; }
+.challenge-color-field select { width: 100%; margin-top: 6px; }
+.challenge-summary { display: grid; grid-template-columns: 1fr auto; gap: 7px 14px; margin-top: 15px; padding: 12px; border: 1px solid #ffffff12; border-radius: 6px; background: #11110f80; color: #97938b; font-size: 10px; }
+.challenge-summary strong { color: #dfd5bf; font-weight: 600; text-align: right; }
+.challenge-inbox { position: fixed; z-index: 170; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: min(430px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 15px; border: 1px solid #d2ae7150; border-radius: 10px; background: linear-gradient(145deg,#29252a,#17171b); box-shadow: 0 18px 65px #000b; }
+.challenge-inbox-heading { display: flex; align-items: center; gap: 10px; padding: 0 2px 12px; border-bottom: 1px solid #ffffff12; }
+.challenge-inbox-heading > span { color: #d5b272; font-size: 23px; }
+.challenge-inbox-heading > div { display: flex; flex-direction: column; gap: 3px; }
+.challenge-inbox-heading strong { color: #eee7dc; font: 650 19px 'Barlow Condensed', sans-serif; }
+.challenge-inbox-heading small { color: #8f8a80; font-size: 9px; }
+.challenge-inbox-list { display: grid; gap: 10px; padding-top: 11px; }
+.challenge-inbox-card { display: grid; grid-template-columns: 40px minmax(0,1fr); align-items: center; gap: 9px; padding: 10px; border: 1px solid #ffffff0e; border-radius: 7px; background: #11110f80; }
+.challenge-inbox-info { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.challenge-inbox-info strong { overflow: hidden; color: #e5dfd2; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.challenge-inbox-info span { color: #c6af85; font-size: 9px; }
+.challenge-inbox-info small { color: #827e76; font-size: 8px; }
+.challenge-inbox-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.challenge-inbox-actions button { min-height: 35px; }
 .piece-set-preview { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 16px; padding: 13px 15px; border: 1px solid #ffffff12; border-radius: 7px; background: radial-gradient(ellipse at 50% 0%,#d4c49a18,transparent 75%),#181816; }
 .piece-set-preview > span { display: flex; align-items: center; gap: 5px; color: #dfd0aa; font: 34px/1 'Noto Sans Symbols 2','Segoe UI Symbol',serif; text-shadow: 0 2px 7px #d9c99a30; white-space: nowrap; }
 .piece-set-preview > small { color: #8e8b82; font-size: 9px; line-height: 1.5; text-align: right; }
@@ -428,7 +447,8 @@ button { color: inherit; }
   .friend-row { flex-wrap: wrap; }
   .friend-identity { flex-basis: calc(100% - 70px); }
   .friend-row > button { margin-left: auto; }
+  .challenge-inbox { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: calc(100vw - 16px); }
+  .challenge-setup-dialog { max-height: calc(100dvh - 24px); overflow-y: auto; padding: 19px; }
   .piece-set-preview { align-items: flex-start; flex-direction: column; }
   .piece-set-preview > small { text-align: left; }
 }
-

@@ -83,22 +83,23 @@ O arquivo local é gravado atomicamente e com permissão restrita quando o siste
 - Em **Configurações → Aparência da arena**, escolha peças clássicas esculpidas, o conjunto Napoleônico com cavalo de bicórnio e pluma, ou Reinos medievais. O conjunto escolhido também aparece nas cenas de combate.
 ## Partidas online e cross-play
 
-- **Criar sala:** pressione **Criar sala** e compartilhe o código ou o link exibido. O link abre a sala automaticamente.
-- **Entrar:** informe o código da sala; **Pareamento rápido** busca outro jogador que também esteja na fila.
+- **Desafiar amigos:** na página **Amigos**, pressione **Desafiar**, escolha o relógio e sua cor e só então envie o convite. O adversário aceita ou recusa pela notificação, disponível por até 60 segundos; ao aceitar, a partida abre nos dois dispositivos.
+- **Pareamento rápido:** encontra outro jogador que também esteja buscando com o mesmo controle de tempo.
 - **Sincronização:** o servidor Node/WebSocket valida lado, turno e regras legais usando o mesmo motor TypeScript. Lances, promoções, ofertas/reivindicações de empate, desistências e relógios são sincronizados. Os relógios online são autoritativos no servidor; o pareamento combina controles iguais e pausa ambos os relógios durante capturas até os dois clientes terminarem a animação local.
 - **Reconexão:** se a conexão cair, a interface tenta reconectar e restaura a última posição da sala. O servidor mantém a vaga por 120 segundos.
+- Não é necessário digitar código nem compartilhar link para jogar com amigos; a identificação interna da sala é gerenciada pelo servidor.
 - **Desktop e touch:** a interface se reorganiza para telas pequenas; arraste para girar a câmera e use pinça para zoom. Para dois jogadores no mesmo computador, use perfis ou navegadores diferentes para que cada um receba uma cor.
 
 ## Controles de tempo
 
 O lobby oferece presets de Ultrabullet (30 s), Bullet (1+0, 1+1, 2+1), Blitz (3+0, 3+2, 5+0, 5+3, 5+5), Rápidas (10+0, 10+5, 15+10, 30+0) e Clássicas (30+20, 60+0, 90+30), além de **Sem tempo** e **Personalizado**. O formato `10+5` indica 10 minutos iniciais e 5 segundos de incremento por lance. O formato selecionado acompanha partidas locais, contra IA, salas e pareamento online.
 
-O modo online usa `src/net/MultiplayerTransport`; `WebSocketTransport` é a implementação padrão. A interface permite substituir o transporte por outro cliente WebSocket ou por uma implementação Realtime/BaaS sem acoplar a engine de xadrez ao React.
+O modo online usa `src/net/MultiplayerTransport`; `WebSocketTransport` é a implementação padrão. A interface permite substituir o transporte por outro cliente WebSocket ou por uma implementação Realtime/BaaS sem acoplar a engine de xadrez ao React. Os controles de tempo valem para partidas locais, bots, desafios entre amigos e pareamento.
 
 ## Amigos e desafios
 
 - Procure um jogador pelo nome de usuário, envie um pedido, aceite ou recuse solicitações e acompanhe quem está online.
-- Desafie um amigo online para uma sala privada; o convite chega na página **Amigos** e entra na mesma partida WebSocket validada pelo servidor.
+- Desafie um amigo online pela lista com um clique; configure relógio e cor antes de enviar. Convites recebidos aparecem em qualquer página e permitem aceitar ou recusar sem código/link.
 - Em partidas públicas, só o apelido e o avatar são exibidos quando a opção de compartilhamento está ativa. Amigos aceitos veem apelido e foto; bio, rating privado, senha e endereço de e-mail não são compartilhados.
 
 ## Regras e notação
@@ -112,4 +113,3 @@ A geração de SAN inclui captura, roque, promoção, desambiguação por arquiv
 Sem arquivos externos, cada peça usa geometria nativa esculpida: bases torneadas de alta resolução, proporções clássicas, cavalo com cabeça e crina, e coroas, mitra e ameias detalhadas. Brancas usam marfim polido; pretas usam obsidiana profunda. Para substituir a geometria por modelos próprios, coloque GLBs em `public/models/pieces/` com os nomes `p.glb`, `n.glb`, `b.glb`, `r.glb`, `q.glb` e `k.glb`. O carregador usa `useGLTF` e `useAnimations`, selecionando os clipes `idle`, `move`, `attack`, `hit` e `defeat` pelos estados de jogo; se um clipe não existir, usa o primeiro disponível. A animação procedural continua controlando o posicionamento e a reação de combate. Veja o guia de Blender/Mixamo em `AGENTS.md`.
 
 Veja [AGENTS.md](./AGENTS.md) para a arquitetura, a máquina de estados e o guia Blender/Mixamo.
-
