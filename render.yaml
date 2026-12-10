@@ -3,6 +3,7 @@ services:
     name: plxchess3d-arena
     runtime: node
     plan: free
+    autoDeployTrigger: commit
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run server
     healthCheckPath: /api/health
@@ -21,4 +22,3 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-
