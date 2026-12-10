@@ -1,0 +1,1 @@
+Coloque aqui modelos GLB opcionais nomeados `p.glb`, `n.glb`, `b.glb`, `r.glb`, `q.glb` e `k.glb`. Sem esses arquivos, o jogo usa as peças geométricas procedurais. Consulte o guia de exportação Blender/Mixamo em `../../../AGENTS.md`.

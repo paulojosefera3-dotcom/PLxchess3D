@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: plxchess3d-arena
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.0
+      - key: NODE_ENV
+        value: production
+      - key: CHESSBOUND_DATA_DIR
+        value: /tmp/chessbound-accounts

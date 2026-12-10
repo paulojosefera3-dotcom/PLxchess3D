@@ -1,0 +1,128 @@
+import { useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import type { VfxKind } from '../combat/archetypes';
+import type { CombatStage } from '../combat/types';
+import { combatTimeline } from '../combat/timeline';
+
+interface CombatVfx3DProps { kind: VfxKind; stage: CombatStage; impactMs: number }
+const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+const easeOut = (value: number): number => 1 - (1 - clamp01(value)) ** 3;
+
+export function CombatVfx3D({ kind, stage, impactMs }: CombatVfx3DProps) {
+  const root = useRef<THREE.Group>(null);
+  const slash = useRef<THREE.Group>(null);
+  const slashMaterial = useRef<THREE.MeshBasicMaterial>(null);
+  const shockwave = useRef<THREE.Group>(null);
+  const shockMaterial = useRef<THREE.MeshBasicMaterial>(null);
+  const beam = useRef<THREE.Group>(null);
+  const beamMaterial = useRef<THREE.MeshBasicMaterial>(null);
+  const material = useRef<THREE.PointsMaterial>(null);
+  const geometry = useRef<THREE.BufferGeometry>(null);
+  const { particles, origins } = useMemo(() => {
+    const values = new Float32Array(96 * 3);
+    const start = new Float32Array(96 * 3);
+    for (let i = 0; i < 96; i += 1) {
+      const angle = i * 2.399;
+      const radius = 0.14 + (i % 13) * 0.052;
+      start[i * 3] = Math.cos(angle) * radius;
+      start[i * 3 + 1] = 0.52 + (i % 9) * 0.085;
+      start[i * 3 + 2] = Math.sin(angle) * radius;
+      values.set(start.subarray(i * 3, i * 3 + 3), i * 3);
+    }
+    return { particles: values, origins: start };
+  }, []);
+
+  useFrame(() => {
+    const elapsed = combatTimeline.elapsedMs;
+    const impactAge = combatTimeline.impactAgeMs;
+    const didImpact = combatTimeline.impactTriggered;
+    const resolution = stage === 'COMBAT_RESOLUTION';
+    const finish = clamp01(elapsed / 760);
+    const impactFade = didImpact ? Math.max(0, 1 - impactAge / 520) : 0;
+    const trailWindow = stage === 'COMBAT_CLASH' ? Math.max(0, 1 - Math.abs(elapsed - impactMs + 90) / 230) : 0;
+
+    if (root.current) {
+      const introPulse = stage === 'COMBAT_INTRO' ? 0.78 + Math.sin(elapsed * 0.009) * 0.035 : 1;
+      const hitPulse = didImpact ? 1 + impactFade * 0.2 : 1;
+      root.current.scale.setScalar(introPulse * hitPulse * (resolution ? 1 + finish * 0.48 : 1));
+      root.current.rotation.y = Math.sin(elapsed * 0.002) * 0.08;
+    }
+    if (slash.current) {
+      const slashProgress = easeOut((elapsed - (impactMs - 250)) / 330);
+      slash.current.rotation.set(0.42, Math.sin(elapsed * 0.002) * 0.28, -0.86 + slashProgress * 1.72);
+      slash.current.scale.setScalar(0.72 + slashProgress * 0.54 + impactFade * 0.25);
+    }
+    if (slashMaterial.current) {
+      slashMaterial.current.opacity = stage === 'COMBAT_INTRO' ? 0.1 : trailWindow * 0.92 + impactFade * 0.38;
+    }
+    if (shockwave.current) {
+      const wave = didImpact ? 0.25 + easeOut(impactAge / 390) * 2.8 : 0.001;
+      shockwave.current.scale.setScalar(Math.max(0.001, wave));
+      shockwave.current.rotation.y = elapsed * 0.002;
+    }
+    if (shockMaterial.current) shockMaterial.current.opacity = didImpact ? impactFade * 0.82 : 0;
+    if (beam.current) {
+      const charge = stage === 'COMBAT_INTRO' ? 0.1 + Math.sin(elapsed * 0.016) * 0.05 : easeOut((elapsed - (impactMs - 240)) / 240);
+      beam.current.scale.set(0.45 + charge * 0.78, 0.7 + charge * 0.4, 0.7 + charge * 0.4);
+      beam.current.position.x = -0.92 + easeOut((elapsed - (impactMs - 190)) / 190) * 1.72;
+    }
+    if (beamMaterial.current) {
+      beamMaterial.current.opacity = stage === 'COMBAT_INTRO' ? 0.18 : Math.max(0, (stage === 'COMBAT_CLASH' ? 0.18 + trailWindow * 0.72 : 0) + impactFade * 0.25);
+    }
+
+    if (geometry.current) {
+      const attribute = geometry.current.getAttribute('position') as THREE.BufferAttribute;
+      const scatter = resolution ? finish * 2.2 : didImpact ? easeOut(impactAge / 190) * 1.45 : stage === 'COMBAT_INTRO' ? 0.04 : 0;
+      for (let i = 0; i < particles.length; i += 3) {
+        const index = i / 3;
+        const angle = index * 2.399;
+        particles[i] = origins[i] + Math.cos(angle) * scatter;
+        particles[i + 1] = origins[i + 1] + (didImpact ? easeOut(impactAge / 250) * ((index % 7) * 0.12 + 0.12) : 0) + (resolution ? finish * 0.72 : 0);
+        particles[i + 2] = origins[i + 2] + Math.sin(angle) * scatter;
+      }
+      attribute.needsUpdate = true;
+      geometry.current.computeBoundingSphere();
+    }
+    if (material.current) {
+      material.current.opacity = resolution ? 0.9 * (1 - finish * 0.65) : didImpact ? impactFade : stage === 'COMBAT_INTRO' ? 0.2 : trailWindow * 0.45;
+      material.current.size = combatTimeline.frozen ? 0.13 : didImpact ? 0.1 : 0.065;
+    }
+  });
+
+  if (stage !== 'COMBAT_INTRO' && stage !== 'COMBAT_CLASH' && stage !== 'COMBAT_RESOLUTION') return null;
+  const color = kind === 'arcane' ? '#68cfff' : kind === 'royal' ? '#ffcb6b' : kind === 'shockwave' ? '#f2b95f' : '#fff0c9';
+  const resolving = stage === 'COMBAT_RESOLUTION';
+  const hasSlash = kind === 'slash' || kind === 'combo' || kind === 'royal';
+  return <group ref={root}>
+    {kind === 'arcane' && <>
+      <group ref={beam} position={[-0.92, 1.03, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <mesh><cylinderGeometry args={[0.075, 0.2, 2.35, 12]} /><meshBasicMaterial ref={beamMaterial} color="#9beaff" transparent opacity={0.2} depthWrite={false} /></mesh>
+        <mesh><cylinderGeometry args={[0.025, 0.045, 2.42, 8]} /><meshBasicMaterial color="#ffffff" transparent opacity={0.88} depthWrite={false} /></mesh>
+      </group>
+      <mesh position={[-1.0, 1.15, 0]}><icosahedronGeometry args={[0.25, 1]} /><meshStandardMaterial color="#adf1ff" emissive="#57b8ff" emissiveIntensity={2.1} /></mesh>
+    </>}
+    {hasSlash && <group ref={slash} position={[0, 1.08, 0]}>
+      <mesh><torusGeometry args={[1.15, 0.075, 7, 48, Math.PI * 1.18]} /><meshBasicMaterial ref={slashMaterial} color={color} transparent opacity={0} depthWrite={false} /></mesh>
+      <mesh position={[0, 0, 0.035]} rotation={[0, 0, -0.23]}><torusGeometry args={[0.91, 0.026, 5, 40, Math.PI * 0.92]} /><meshBasicMaterial color="#ffffff" transparent opacity={0.68} depthWrite={false} /></mesh>
+    </group>}
+    {(kind === 'shockwave' || kind === 'royal') && <group ref={shockwave} position={[0, 0.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh><ringGeometry args={[0.38, 0.56, 56]} /><meshBasicMaterial ref={shockMaterial} color={color} transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} /></mesh>
+      <mesh><ringGeometry args={[0.58, 0.64, 56]} /><meshBasicMaterial color="#fff2c4" transparent opacity={0.34} side={THREE.DoubleSide} depthWrite={false} /></mesh>
+    </group>}
+    {kind === 'combo' && <>
+      <mesh position={[-0.38, 0.86, 0.08]} rotation={[0, 0, -0.82]}><boxGeometry args={[2.05, 0.035, 0.035]} /><meshBasicMaterial color="#fff8df" transparent opacity={0.62} depthWrite={false} /></mesh>
+      <mesh position={[0.38, 1.12, -0.06]} rotation={[0, 0, 0.5]}><boxGeometry args={[1.75, 0.03, 0.03]} /><meshBasicMaterial color="#ffd88b" transparent opacity={0.58} depthWrite={false} /></mesh>
+    </>}
+    {kind === 'royal' && <mesh position={[0, 1.18, 0]} rotation={[0.5, 0.3, 0.75]}>
+      <torusGeometry args={[0.78, 0.036, 6, 38, Math.PI * 1.05]} /><meshBasicMaterial color="#fff5d5" transparent opacity={0.56} depthWrite={false} />
+    </mesh>}
+    <points position={[0, resolving ? 0.3 : 0, 0]}>
+      <bufferGeometry ref={geometry}><bufferAttribute attach="attributes-position" args={[particles, 3]} /></bufferGeometry>
+      <pointsMaterial ref={material} color={resolving ? '#f4a06b' : color} size={0.08} transparent opacity={0.75} depthWrite={false} sizeAttenuation />
+    </points>
+    {(stage === 'COMBAT_CLASH' || resolving) && Array.from({ length: 11 }, (_, i) => <mesh key={i} position={[Math.cos(i * 0.77) * (0.48 + (i % 3) * 0.13), 0.9 + (i % 4) * 0.21, Math.sin(i * 0.77) * (0.28 + (i % 2) * 0.16)]}>
+      <icosahedronGeometry args={[0.045 + (i % 3) * 0.019, 0]} /><meshBasicMaterial color={i % 2 ? '#fff5d3' : '#f38a61'} transparent opacity={combatTimeline.impactTriggered ? Math.max(0, 1 - combatTimeline.impactAgeMs / 440) : 0.22} />
+    </mesh>)}
+  </group>;
+}
