@@ -7,6 +7,7 @@ import type { CombatStage } from '../combat/types';
 import type { PieceTheme } from '../store/useLearningStore';
 import { combatTimeline } from '../combat/timeline';
 import { NativeChessPiece } from './pieces/NativeChessPiece';
+import { CombatWarrior3D } from './CombatWarrior3D';
 import { boardDrag } from './boardInteraction';
 import type { ThreeEvent } from '@react-three/fiber';
 
@@ -276,7 +277,12 @@ function ProceduralPiece(props: ChessPiece3DProps) {
     animateCombatRoot(group, props, 1);
     if (props.combatRole) blendCombatPose(group, props, 1);
   });
-  return <group ref={root} position={props.position} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}><NativeChessPiece piece={props.piece} theme={props.pieceTheme ?? 'classic'} /><CombatWeaponRig piece={props.piece} combatRole={props.combatRole} combatStyle={props.combatStyle} combatStage={props.combatStage} combatImpactMs={props.combatImpactMs} animationLevel={props.animationLevel} /></group>;
+  const inCombat = Boolean(props.combatRole && props.combatStage?.startsWith('COMBAT_'));
+  return <group ref={root} position={props.position} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}>
+    {inCombat
+      ? <CombatWarrior3D piece={props.piece} role={props.combatRole!} style={props.combatStyle ?? props.piece.type} stage={props.combatStage!} impactMs={props.combatImpactMs ?? 600} animationLevel={props.animationLevel ?? 'medium'} />
+      : <NativeChessPiece piece={props.piece} theme={props.pieceTheme ?? 'classic'} />}
+  </group>;
 }
 
 function GlbPiece(props: ChessPiece3DProps & { url: string }) {

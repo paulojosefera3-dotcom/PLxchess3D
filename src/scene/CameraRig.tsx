@@ -59,14 +59,26 @@ export function CameraRig() {
 
     const shot = memory.current;
     if (shot && stage === 'COMBAT_INTRO') {
-      const amount = smoothStep(combatTimeline.elapsedMs / 520);
+      const amount = smoothStep(combatTimeline.elapsedMs / Math.min(680, (activeArchetype?.introMs ?? 680) * 0.9));
       camera.position.lerpVectors(shot.returnPosition, shot.duelPosition, amount);
       const target = shot.returnTarget.clone().lerp(shot.duelTarget, amount);
       orbit?.target.copy(target);
       camera.lookAt(target);
     } else if (shot && stage === 'COMBAT_CLASH') {
-      camera.position.copy(shot.duelPosition);
       const target = shot.duelTarget;
+      const toShot = shot.duelPosition.clone().sub(target);
+      const markers = activeArchetype?.impactMarkersMs ?? [activeArchetype?.impactMs ?? 600];
+      let cameraPunch = 0;
+      for (const marker of markers) {
+        const windIn = smoothStep((combatTimeline.elapsedMs - (marker - 300)) / 300);
+        const windOut = 1 - smoothStep((combatTimeline.elapsedMs - (marker + 100)) / 420);
+        cameraPunch = Math.max(cameraPunch, windIn * windOut);
+      }
+      toShot.setLength(Math.max(3.5, toShot.length() - cameraPunch * 0.72));
+      camera.position.copy(target).add(toShot);
+      const lateral = new Vector3().crossVectors(toShot.clone().normalize(), camera.up).normalize();
+      const cameraCut = Math.sin(combatTimeline.elapsedMs * 0.0022) * 0.18;
+      camera.position.addScaledVector(lateral, cameraCut);
       orbit?.target.copy(target);
       camera.lookAt(target);
       if (combatTimeline.impactTriggered && activeArchetype) {

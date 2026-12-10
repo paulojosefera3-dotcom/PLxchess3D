@@ -24,6 +24,11 @@ export function CombatRig3D() {
   const previousStage = useRef(combat.stage);
   const soundedImpactIndex = useRef(0);
   const archetype = useMemo(() => attacker ? COMBAT_ARCHETYPES[attacker.type] : null, [attacker]);
+  const arenaTiles = useMemo(() => Array.from({ length: 49 }, (_, index) => ({
+    x: index % 7,
+    z: Math.floor(index / 7),
+    light: (index % 7 + Math.floor(index / 7)) % 2 === 0,
+  })), []);
 
   useFrame((_, delta) => {
     if (previousStage.current !== combat.stage) {
@@ -42,34 +47,40 @@ export function CombatRig3D() {
       soundedImpactIndex.current = 1;
       playChessSound('capture', soundTheme);
     }
-    if (arena.current && !reducedMotion) arena.current.rotation.y += delta * (combat.stage === 'COMBAT_INTRO' ? 0.22 : 0.95);
+    if (arena.current && !reducedMotion) arena.current.rotation.y = Math.sin(combatTimeline.elapsedMs * .0016) * .012;
     const flash = combatTimeline.impactTriggered ? Math.max(0, 1 - combatTimeline.impactAgeMs / 330) : 0;
-    if (impactLight.current) impactLight.current.intensity = 1.8 + flash * 11;
+    if (impactLight.current) impactLight.current.intensity = 1.15 + flash * 13;
     if (impactFlash.current) impactFlash.current.opacity = flash * 0.9;
   });
 
   if (!isCombatCutscene(combat.stage) || !attacker || !defender || !archetype) return null;
   return <group>
     <group ref={arena}>
-      <mesh position={[0, -0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <cylinderGeometry args={[2.8, 3.05, 0.17, 64]} /><meshToonMaterial color="#382937" />
+      <mesh position={[0, -.095, 0]} receiveShadow>
+        <boxGeometry args={[5.86, .16, 5.86]} />
+        <meshPhysicalMaterial color="#080a0f" metalness={.62} roughness={.19} clearcoat={1} clearcoatRoughness={.12} />
       </mesh>
-      <mesh position={[0, 0.075, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[2.12, 2.2, 64]} /><meshBasicMaterial color={attacker.color === 'w' ? '#e7b66e' : '#c65a65'} transparent opacity={0.58} side={2} />
-      </mesh>
+      {arenaTiles.map(({ x, z, light }) => <mesh key={`${x}-${z}`} position={[(x - 3) * .82, -.008, (z - 3) * .82]} receiveShadow>
+        <boxGeometry args={[.805, .028, .805]} />
+        <meshPhysicalMaterial color={light ? '#e6e4dd' : '#141820'} metalness={light ? .16 : .42} roughness={light ? .24 : .2} clearcoat={.72} clearcoatRoughness={.18} />
+      </mesh>)}
+      <mesh position={[0, .012, -2.91]}><boxGeometry args={[5.92, .025, .035]} /><meshBasicMaterial color="#c18a37" transparent opacity={.7} /></mesh>
+      <mesh position={[0, .012, 2.91]}><boxGeometry args={[5.92, .025, .035]} /><meshBasicMaterial color="#c18a37" transparent opacity={.7} /></mesh>
+      <mesh position={[-2.91, .012, 0]}><boxGeometry args={[.035, .025, 5.92]} /><meshBasicMaterial color="#c18a37" transparent opacity={.7} /></mesh>
+      <mesh position={[2.91, .012, 0]}><boxGeometry args={[.035, .025, 5.92]} /><meshBasicMaterial color="#c18a37" transparent opacity={.7} /></mesh>
     </group>
-    <mesh position={[0, 1.03, 0]} rotation={[0, 0, Math.PI / 4]}>
-      <planeGeometry args={[2.8, 2.8]} /><meshBasicMaterial ref={impactFlash} color="#fff4dc" transparent opacity={0} depthWrite={false} side={2} />
+    <mesh position={[0.48, 1.03, 0]} rotation={[0, 0, Math.PI / 4]}>
+      <planeGeometry args={[2.8, 2.8]} /><meshBasicMaterial ref={impactFlash} color="#ffe5ab" transparent opacity={0} depthWrite={false} side={2} />
     </mesh>
-    <pointLight ref={impactLight} position={[0, 1.2, 0]} color={attacker.color === 'w' ? '#ffe3a5' : '#ff657a'} intensity={1.8} distance={8} />
-    <pointLight position={[-1.3, 2.6, 0.4]} color={attacker.color === 'w' ? '#ffd89a' : '#ff777f'} intensity={2.1} distance={7} />
-    <pointLight position={[1.4, 1.8, -0.3]} color={defender.color === 'w' ? '#f6d69a' : '#bd526b'} intensity={1.5} distance={6} />
+    <pointLight ref={impactLight} position={[0.48, 1.18, 0]} color="#ffc45b" intensity={1.15} distance={8} />
+    <pointLight position={[-1.7, 2.5, 1.6]} color="#ffc45b" intensity={2.8} distance={7} />
+    <pointLight position={[1.75, 2.05, -1]} color="#72dfff" intensity={3} distance={6.5} />
     <group position={[-1.28, 0.03, 0.12]}>
       <ChessPiece3D piece={attacker} pieceTheme={pieceTheme} animationLevel={reducedMotion ? 'off' : animationLevel} position={[0, 0, 0]} combatRole="attacker" combatStyle={attacker.type} combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} />
     </group>
     <group position={[1.28, 0.03, -0.08]} rotation={[0, Math.PI, 0]}>
       <ChessPiece3D piece={defender} pieceTheme={pieceTheme} animationLevel={reducedMotion ? 'off' : animationLevel} position={[0, 0, 0]} combatRole="defender" combatStyle={attacker.type} combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} />
     </group>
-    {!reducedMotion && <CombatVfx3D kind={archetype.vfx} stage={combat.stage} impactMs={archetype.impactMs} />}
+    {!reducedMotion && <group position={[0.48, 0, 0]}><CombatVfx3D kind={archetype.vfx} stage={combat.stage} impactMs={archetype.impactMs} /></group>}
   </group>;
 }
