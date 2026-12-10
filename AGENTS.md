@@ -2,7 +2,7 @@
 
 ## Estrutura
 
-- `src/chess/`: motor puro em TypeScript; mantém posição, movimentos legais, SAN, FEN, PGN, empates e IA. Não importe React, Zustand, Three.js ou módulos da interface aqui.
+- `src/chess/`: motor puro em TypeScript; mantém posição, movimentos legais, SAN, FEN, PGN, empates e IA. `ai.worker.ts` é o ponto de entrada opcional do Web Worker; `aiClient.ts` adapta o worker para a interface sem adicionar dependência React ao motor. Não importe React, Zustand, Three.js ou módulos da interface aqui.
 - `src/combat/`: tipos, arquétipos medievais e reducer puro da coreografia de captura.
 - `src/scene/`: tabuleiro e personagens em React Three Fiber, câmera, VFX e cena de duelo.
 - `src/store/`: orquestração da partida em Zustand. O `useFrame` lê o snapshot do store diretamente para movimento/câmera e não altera o estado React a cada frame.
@@ -72,6 +72,7 @@ HUD ── MultiplayerTransport ── WebSocket ── servidor autoritativo
 - Use nomes de casas algébricas (`e4`) na API; o índice interno de 0 a 63 começa em `a1`.
 - O tabuleiro guarda peças imutáveis (`color` + `type`). Gere candidatos e filtre os lances que deixam o próprio rei atacado antes de entregar movimentos à interface.
 - O estado de combate vive no Zustand/reducer, não em `useFrame`. O relógio monotônico em `src/combat/timeline.ts` aplica hitstop sem disparar atualizações do React. No loop de renderização, mutações ficam restritas a refs de Three.js.
+- Respeite `pieceAnimation` e `prefers-reduced-motion` ao renderizar movimento procedural, clipes GLB, câmera e VFX. Sons devem continuar opcionais e falhas no áudio nunca podem bloquear um lance.
 - Os impactos e pontos de hitstop ficam declarados nos arquétipos de `src/combat/archetypes.ts`; combos podem ter mais de um marco de impacto. A timeline avança sem atualizar React e o prazo do store inclui cada hitstop.
 - O arraste captura o ponteiro no canvas, projeta a posição sobre um plano do tabuleiro e escreve o snapshot transitório em `src/scene/boardInteraction.ts`. O `useFrame` move apenas o grupo visual; ao soltar, a camada de interface envia um destino apenas se estiver na lista de lances legais. A seleção por clique continua disponível.
 - `CameraRig` configura uma vista superior fixa: câmera perpendicular ao tabuleiro, sem OrbitControls, dolly ou tremor. A opção local de virar o tabuleiro troca a orientação das casas sem deslocar a câmera.

@@ -7,6 +7,7 @@ import { useGameStore } from '../store/useGameStore';
 import { COMBAT_ARCHETYPES } from '../combat/archetypes';
 import { combatTimeline } from '../combat/timeline';
 import type { CombatStage } from '../combat/types';
+import { useReducedMotion } from './useReducedMotion';
 
 interface CameraMemory {
   returnPosition: Vector3;
@@ -25,6 +26,7 @@ export function CameraRig() {
   const stage = useGameStore((state) => state.combat.stage);
   const attacker = useGameStore((state) => state.combat.attacker);
   const controls = useRef<OrbitControlsImpl>(null!);
+  const reducedMotion = useReducedMotion();
   const previousStage = useRef<CombatStage | null>(null);
   const memory = useRef<CameraMemory | null>(null);
   const activeArchetype = attacker ? COMBAT_ARCHETYPES[attacker.type] : null;
@@ -38,8 +40,13 @@ export function CameraRig() {
 
   useFrame(() => {
     const orbit = controls.current;
-    const isCinematic = stage === 'COMBAT_INTRO' || stage === 'COMBAT_CLASH' || stage === 'COMBAT_RESOLUTION';
+    const isCinematic = !reducedMotion && (stage === 'COMBAT_INTRO' || stage === 'COMBAT_CLASH' || stage === 'COMBAT_RESOLUTION');
     if (orbit) orbit.enabled = !isCinematic;
+    if (reducedMotion && stage.startsWith('COMBAT_')) {
+      memory.current = null;
+      previousStage.current = stage;
+      return;
+    }
 
     if (stage === 'COMBAT_INTRO' && previousStage.current !== 'COMBAT_INTRO' && activeArchetype) {
       const target = orbit?.target.clone() ?? new Vector3(0, 0, 0);

@@ -62,7 +62,10 @@ const initialClocks = (control: TimeControlSettings): Record<Color, number> => (
 const isEpCapture = (position: Position, move: ChessMove) => position.board[squareToIndex(move.from)]?.type === 'p' && position.enPassant === move.to && move.from[0] !== move.to[0];
 
 export const useGameStore = create<GameStore>((set, get) => {
-  const commitPending = () => {
+  let moveSequence = 0;
+  const isCurrentSequence = (sequence: number) => sequence === moveSequence;
+  const commitPending = (sequence: number) => {
+    if (!isCurrentSequence(sequence)) return;
     const state = get(); const move = state.pendingMove;
     if (!move) return;
     const mover = state.position.turn;
@@ -71,25 +74,29 @@ export const useGameStore = create<GameStore>((set, get) => {
     if (state.mode !== 'online') clocks[mover] += state.timeControl.incrementMs;
     set({ position, clocks, pendingMove: null, pendingAuthoritativePosition: null, pendingPromotion: null, selected: null, targets: [], drawOffered: false, onlineDrawOfferBy: null, onlineMovePending: false });
   };
-  const endTurn = () => {
+  const endTurn = (sequence: number) => {
+    if (!isCurrentSequence(sequence)) return;
     const status = getGameStatus(get().position);
     const gameOver = Boolean(status.result) || Boolean(get().resultText);
     set((state) => ({ combat: combatReducer(state.combat, { type: 'TURN_DONE', gameOver }) }));
   };
-  const enterResolution = () => {
-    commitPending();
+  const enterResolution = (sequence: number) => {
+    if (!isCurrentSequence(sequence)) return;
+    commitPending(sequence);
     setTimeout(() => {
+      if (!isCurrentSequence(sequence)) return;
       set((state) => ({ combat: combatReducer(state.combat, { type: 'RESOLVED' }) }));
-      endTurn();
+      endTurn(sequence);
     }, 760);
   };
   const startMove = (move: ChessMove, authoritativePosition: Position | null = null) => {
     const state = get();
-    if (state.combat.stage !== 'IDLE_SELECTION' || state.pendingMove || state.resultText) return;
+    if (state.combat.stage !== 'IDLE_SELECTION' || state.pendingMove || state.resultText || getGameStatus(state.position).result) return;
     const legal = getLegalMoves(state.position).find((candidate) => candidate.from === move.from && candidate.to === move.to && candidate.promotion === move.promotion);
     if (!legal) return;
     const fromIndex = squareToIndex(move.from); const toIndex = squareToIndex(move.to);
     const attacker = state.position.board[fromIndex]; if (!attacker) return;
+    const sequence = ++moveSequence;
     let defender = state.position.board[toIndex];
     if (!defender && isEpCapture(state.position, move)) defender = state.position.board[toIndex + (attacker.color === 'w' ? -8 : 8)] ?? null;
     set((current) => ({
@@ -99,23 +106,25 @@ export const useGameStore = create<GameStore>((set, get) => {
     }));
     const capture = Boolean(defender);
     setTimeout(() => {
+      if (!isCurrentSequence(sequence)) return;
       set((current) => ({ combat: combatReducer(current.combat, { type: 'MOVE_DONE', capture }) }));
       const afterMove = get();
       if (afterMove.combat.stage === 'COMBAT_INTRO') {
         const introMs = COMBAT_ARCHETYPES[attacker.type].introMs;
         setTimeout(() => {
+          if (!isCurrentSequence(sequence)) return;
           set((current) => ({ combat: combatReducer(current.combat, { type: 'INTRO_DONE' }) }));
           setTimeout(() => {
-            if (get().combat.stage === 'COMBAT_CLASH') {
+            if (isCurrentSequence(sequence) && get().combat.stage === 'COMBAT_CLASH') {
               set((current) => ({ combat: combatReducer(current.combat, { type: 'CLASH_DONE' }) }));
-              if (get().combat.stage === 'COMBAT_RESOLUTION') enterResolution();
+              if (get().combat.stage === 'COMBAT_RESOLUTION') enterResolution(sequence);
             }
           }, COMBAT_ARCHETYPES[attacker.type].durationMs + COMBAT_ARCHETYPES[attacker.type].hitstopMs * (COMBAT_ARCHETYPES[attacker.type].impactMarkersMs?.length ?? 1));
         }, introMs);
-      } else if (afterMove.combat.stage === 'COMBAT_RESOLUTION') enterResolution();
+      } else if (afterMove.combat.stage === 'COMBAT_RESOLUTION') enterResolution(sequence);
       else {
-        commitPending();
-        setTimeout(endTurn, 180);
+        commitPending(sequence);
+        setTimeout(() => endTurn(sequence), 180);
       }
     }, 320);
   };
@@ -135,7 +144,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     difficulty: 'medium', timeControl: NO_TIME_CONTROL, clockActiveColor: null, autoInvertCamera: false, clocks: initialClocks(NO_TIME_CONTROL), drawOffered: false, resultText: null,
     selectSquare: (square) => {
       const state = get();
-      if (state.combat.stage !== 'IDLE_SELECTION' || state.pendingPromotion || state.pendingMove || state.resultText || state.onlineMovePending) return;
+      if (state.combat.stage !== 'IDLE_SELECTION' || state.pendingPromotion || state.pendingMove || state.resultText || state.onlineMovePending || getGameStatus(state.position).result) return;
       if (state.mode === 'ai' && state.position.turn === 'b') return;
       if (state.mode === 'online' && (!state.onlineReady || !state.onlineConnected || state.onlineColor !== state.position.turn)) return;
       const legal = getLegalMoves(state.position);
@@ -159,7 +168,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     advanceCombat: (event) => {
       const before = get().combat.stage;
       set((state) => ({ combat: combatReducer(state.combat, event) }));
-      if (event.type === 'SKIP' && (before === 'COMBAT_CLASH' || before === 'COMBAT_INTRO')) enterResolution();
+      if (event.type === 'SKIP' && (before === 'COMBAT_CLASH' || before === 'COMBAT_INTRO')) enterResolution(moveSequence);
     },
     toggleSkipFight: () => {
       const state = get(); const enabled = !state.combat.skipFight;
@@ -213,15 +222,18 @@ export const useGameStore = create<GameStore>((set, get) => {
     loadFen: (fen) => {
       if (get().mode === 'online') return;
       const position = fromFen(fen);
-      set({ position, combat: initialCombatState, selected: null, targets: [], pendingPromotion: null, pendingMove: null, pendingAuthoritativePosition: null, drawOffered: false, resultText: null });
+      const skipFight = get().combat.skipFight;
+      const status = getGameStatus(position);
+      moveSequence += 1;
+      set({ position, combat: combatReducer({ ...initialCombatState, skipFight }, { type: status.result ? 'GAME_OVER' : 'RESET' }), selected: null, targets: [], pendingPromotion: null, pendingMove: null, pendingAuthoritativePosition: null, clocks: initialClocks(get().timeControl), drawOffered: false, resultText: null });
     },
-    resetGame: () => { if (get().mode === 'online') return; set((state) => ({ position: createInitialPosition(), combat: { ...initialCombatState, skipFight: state.combat.skipFight }, selected: null, targets: [], pendingPromotion: null, pendingMove: null, pendingAuthoritativePosition: null, clocks: initialClocks(state.timeControl), drawOffered: false, resultText: null })); },
+    resetGame: () => { if (get().mode === 'online') return; moveSequence += 1; set((state) => ({ position: createInitialPosition(), combat: { ...initialCombatState, skipFight: state.combat.skipFight }, selected: null, targets: [], pendingPromotion: null, pendingMove: null, pendingAuthoritativePosition: null, clocks: initialClocks(state.timeControl), drawOffered: false, resultText: null })); },
     setOnlineSession: (onlineColor, onlineReady, onlineConnected, timeControl = NO_TIME_CONTROL) => set({ mode: 'online', onlineColor, onlineReady, onlineConnected, onlineMovePending: false, onlineDrawOfferBy: null, timeControl, clockActiveColor: null, clocks: initialClocks(timeControl), selected: null, targets: [], pendingPromotion: null }),
     setOnlineConnection: (onlineConnected) => set({ onlineConnected }),
     setOnlineReady: (onlineReady) => set({ onlineReady }),
     setOnlineMovePending: (onlineMovePending) => set({ onlineMovePending }),
     setOnlineDrawOffer: (onlineDrawOfferBy) => set({ onlineDrawOfferBy, drawOffered: onlineDrawOfferBy !== null }),
-    applyOnlineSnapshot: (position) => set((state) => ({ position, combat: { ...initialCombatState, skipFight: state.combat.skipFight }, selected: null, targets: [], pendingPromotion: null, pendingMove: null, pendingAuthoritativePosition: null, onlineMovePending: false, onlineDrawOfferBy: null, drawOffered: false, resultText: null })),
+    applyOnlineSnapshot: (position) => { moveSequence += 1; set((state) => ({ position, combat: { ...initialCombatState, skipFight: state.combat.skipFight }, selected: null, targets: [], pendingPromotion: null, pendingMove: null, pendingAuthoritativePosition: null, onlineMovePending: false, onlineDrawOfferBy: null, drawOffered: false, resultText: null })); },
     finishOnlineGame: (reason, winner) => {
       const results: Record<string, string> = {
         checkmate: 'Xeque-mate', stalemate: 'Afogamento', fivefold: 'Repetição quíntupla', seventyFiveMoves: 'Regra dos 75 lances', timeout: 'Tempo esgotado',
@@ -232,7 +244,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       const resultText = winner ? `${reasonText}. Vitória das ${winner === 'w' ? 'brancas' : 'pretas'}.` : `${reasonText}. Empate.`;
       set((state) => ({ resultText, pendingMove: null, onlineMovePending: false, combat: combatReducer(state.combat, { type: 'GAME_OVER' }) }));
     },
-    clearOnlineSession: () => set((state) => ({ mode: 'local', onlineColor: null, onlineReady: false, onlineConnected: false, onlineMovePending: false, onlineDrawOfferBy: null, pendingMove: null, pendingAuthoritativePosition: null, selected: null, targets: [], pendingPromotion: null, combat: { ...initialCombatState, skipFight: state.combat.skipFight }, position: createInitialPosition(), clockActiveColor: null, timeControl: NO_TIME_CONTROL, clocks: initialClocks(NO_TIME_CONTROL), drawOffered: false, resultText: null })),
+    clearOnlineSession: () => { moveSequence += 1; set((state) => ({ mode: 'local', onlineColor: null, onlineReady: false, onlineConnected: false, onlineMovePending: false, onlineDrawOfferBy: null, pendingMove: null, pendingAuthoritativePosition: null, selected: null, targets: [], pendingPromotion: null, combat: { ...initialCombatState, skipFight: state.combat.skipFight }, position: createInitialPosition(), clockActiveColor: null, timeControl: NO_TIME_CONTROL, clocks: initialClocks(NO_TIME_CONTROL), drawOffered: false, resultText: null })); },
   };
 });
 

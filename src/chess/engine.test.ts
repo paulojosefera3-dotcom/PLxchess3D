@@ -83,7 +83,21 @@ describe('motor de xadrez', () => {
   it('importa e exporta FEN sem alterar a posição', () => {
     const position = createInitialPosition();
     expect(toFen(fromFen(toFen(position)))).toBe(toFen(position));
+    const afterDoublePawnMove = makeMove(position, { from: 'e2', to: 'e4' });
+    expect(toFen(fromFen(toFen(afterDoublePawnMove)))).toBe(toFen(afterDoublePawnMove));
     expect(() => fromFen('FEN inválido')).toThrow();
     expect(exportPgn(fromFen('4k3/8/8/8/8/8/8/4K3 w - - 0 1'))).toContain('[SetUp "1"]');
+  });
+
+  it('rejeita fileiras FEN com casas excedentes, contadores malformados e reis adjacentes', () => {
+    expect(() => fromFen('81/7k/8/8/8/8/8/4K3 w - - 0 1')).toThrow(/mais de oito casas/);
+    expect(() => fromFen('4k3/8/8/8/8/8/8/4K3 w - - 1e2 1')).toThrow(/Contadores FEN/);
+    expect(() => fromFen('8/8/8/8/8/8/4k3/4K3 w - - 0 1')).toThrow(/adjacentes/);
+  });
+
+  it('rejeita direitos de roque e casas en passant incompatíveis com o tabuleiro', () => {
+    expect(() => fromFen('4k3/8/8/8/8/8/8/4K3 w K - 0 1')).toThrow(/roque curto/);
+    expect(() => fromFen('4k3/8/8/8/8/8/8/4K3 w - e6 0 1')).toThrow(/en passant/);
+    expect(() => fromFen('4k3/8/8/8/8/8/8/4K3 w KK - 0 1')).toThrow(/roque/);
   });
 });

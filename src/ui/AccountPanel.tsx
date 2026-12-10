@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
 import { optimizeAvatar } from '../auth/avatar';
 import { PRESET_AVATARS, presetAvatar } from '../auth/types';
 import type { CreateAccountPayload } from '../auth/types';
@@ -34,11 +34,23 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
   const [bio, setBio] = useState('');
   const [sharePublicProfile, setSharePublicProfile] = useState(false);
   const [experienceLevel, setExperienceLevel] = useState<ChessExperienceLevel | ''>('');
+  const authTimeout = useRef<number | null>(null);
 
   useEffect(() => {
     setFormMode(initialMode);
     setRegisterStep(1);
   }, [initialMode]);
+
+  useEffect(() => {
+    if (!profile && !profileError) return;
+    if (authTimeout.current !== null) window.clearTimeout(authTimeout.current);
+    authTimeout.current = null;
+    setBusy(false);
+  }, [profile, profileError]);
+
+  useEffect(() => () => {
+    if (authTimeout.current !== null) window.clearTimeout(authTimeout.current);
+  }, []);
 
   const chooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
@@ -70,7 +82,12 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
       const account: CreateAccountPayload = { username: username.trim(), password, displayName: displayName.trim(), bio: bio.trim(), avatar, sharePublicProfile, experienceLevel };
       multiplayerTransport.register(account);
     }
-    window.setTimeout(() => setBusy(false), 1800);
+    if (authTimeout.current !== null) window.clearTimeout(authTimeout.current);
+    authTimeout.current = window.setTimeout(() => {
+      authTimeout.current = null;
+      setBusy(false);
+      setNotice('O servidor está demorando para responder. Verifique a conexão e tente novamente.');
+    }, 15_000);
   };
 
   const saveProfile = (event: FormEvent) => {
@@ -79,7 +96,7 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
     const next = { ...profile, displayName: displayName.trim(), bio: bio.trim(), avatar, sharePublicProfile };
     setProfile(next);
     if (status === 'connected') multiplayerTransport.updateProfile({ displayName: next.displayName, bio: next.bio, avatar: next.avatar, sharePublicProfile: next.sharePublicProfile });
-    setEditing(false); setNotice('Perfil salvo e sincronizado.');
+    setEditing(false); setNotice(status === 'connected' ? 'Alterações salvas e enviadas para sincronização.' : 'Alterações salvas neste dispositivo. Conecte-se para sincronizar sua conta.');
   };
 
   const signOut = () => {
@@ -95,6 +112,7 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
     <details className="match-history"><summary>Histórico de partidas <span>{profile.history.length}</span></summary>
       {profile.history.length ? <ol>{profile.history.slice(0, 8).map((entry) => <li key={entry.id}><span data-result={entry.result}>{entry.result === 'win' ? 'V' : entry.result === 'loss' ? 'D' : 'E'}</span><div><strong>{entry.opponent}</strong><small>{new Date(entry.date).toLocaleDateString()}</small></div><small>{entry.ratingBefore} → {entry.ratingAfter}</small></li>)}</ol> : <p>Ainda sem partidas registradas.</p>}
     </details>
+    {profileError && <small className="network-error" role="alert">{profileError}</small>}
     <button className="subtle-button account-signout" onClick={signOut}>Sair da conta</button>
     {notice && <small className="account-notice">{notice}</small>}
   </section>;
@@ -123,4 +141,3 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
     </form>
   </section>;
 }
-

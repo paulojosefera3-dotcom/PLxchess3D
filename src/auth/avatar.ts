@@ -2,8 +2,8 @@ const MAX_INPUT_BYTES = 12 * 1024 * 1024;
 const MAX_AVATAR_DATA_URL_LENGTH = 190_000;
 
 export async function optimizeAvatar(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) throw new Error('Escolha um arquivo de imagem.');
-  if (file.size > MAX_INPUT_BYTES) throw new Error('A imagem deve ter no máximo 8 MB.');
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Escolha uma imagem PNG, JPEG ou WebP.');
+  if (file.size > MAX_INPUT_BYTES) throw new Error('A imagem deve ter no máximo 12 MB.');
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement('canvas');

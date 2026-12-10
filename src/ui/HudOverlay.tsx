@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { chooseAiMove } from '../chess/ai';
+import { requestAiMove } from '../chess/aiClient';
 import { getGameStatus } from '../chess/engine';
 import { useGameStore } from '../store/useGameStore';
 import type { CombatStage } from '../combat/types';
@@ -68,11 +68,14 @@ export function HudOverlay({ onOpenFriends }: { onOpenFriends: () => void }) {
   useEffect(() => {
     if (!isAiTurn || stage !== 'IDLE_SELECTION' || terminal) return;
     const snapshot = position; const selectedDifficulty = difficulty;
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      const move = chooseAiMove(snapshot, selectedDifficulty);
-      if (move) performMove(move);
+      void requestAiMove(snapshot, selectedDifficulty).then((move) => {
+        const current = useGameStore.getState();
+        if (!cancelled && move && current.mode === 'ai' && current.position === snapshot && current.position.turn === 'b') performMove(move);
+      }).catch(() => { /* The player can still make a move or restart if the worker fails. */ });
     }, 260);
-    return () => window.clearTimeout(timer);
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [isAiTurn, stage, terminal, position, difficulty, performMove]);
 
   return <>

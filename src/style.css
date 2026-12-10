@@ -297,6 +297,20 @@ button { color: inherit; }
   .online-actions button { min-height: 40px; }
 }
 
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 2px solid #a8d984;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Time controls and a quieter home dashboard */
 .time-control-setup { display: grid; grid-template-columns: minmax(0,1fr) minmax(230px,.75fr); align-items: center; gap: 18px 28px; margin-bottom: 15px; }
 .time-control-setup h2 { margin: 5px 0 4px; }

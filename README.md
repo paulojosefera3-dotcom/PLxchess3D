@@ -61,7 +61,7 @@ O arquivo local é gravado atomicamente e com permissão restrita quando o siste
 - Clique em uma peça para selecioná-la e clique numa casa marcada, ou arraste a peça diretamente até a casa de destino. A peça acompanha o ponteiro e destaca a casa sob ela; lances ilegais são descartados. No celular, arraste com um dedo para mover a peça.
 - Ao capturar, começa um duelo anime medieval específico para cada peça, com antecipação, arma/feitiço, cortes ou impacto, hitstop, reação do defensor, faíscas e finalização. Use **Pular luta** durante a cena ou habilite o salto automático nas configurações.
 - Ao promover um peão, escolha Rainha, Torre, Bispo ou Cavalo no modal.
-- Escolha 2 jogadores locais ou IA. A IA oferece três níveis de busca Minimax com poda alpha-beta.
+- Escolha 2 jogadores locais ou IA. A IA oferece três níveis de busca alpha-beta com aprofundamento iterativo, tabela de transposições, ordenação de capturas e busca tática. O cálculo acontece em Web Worker para manter a interface e o tabuleiro responsivos; o treinador reutiliza o mesmo motor.
 - Escolha Sem tempo, Ultrabullet, Bullet, Blitz, Rápidas, Clássicas ou um relógio personalizado (1–180 minutos e incremento de 0–60 segundos). Exemplos: 1+0, 2+1, 3+2, 5+3, 10+5, 15+10, 30+20 e 90+30. O incremento é aplicado a cada lance; os relógios locais pausam durante a luta.
 - A câmera é livre: arraste uma peça para movê-la; arraste uma área vazia para orbitar. Use a roda do mouse ou a pinça para aproximar/afastar e o botão direito para deslocar o enquadramento. No celular, arraste uma peça para mover e use uma área vazia para orbitar; dois dedos controlam zoom/deslocamento. Os limites mantêm a câmera acima do tabuleiro.
 - O painel permite oferecer/aceitar empate, reivindicar repetição tripla ou 50 lances, desistir, copiar PGN e importar/exportar FEN.
@@ -106,7 +106,9 @@ O modo online usa `src/net/MultiplayerTransport`; `WebSocketTransport` é a impl
 
 O motor valida movimentos, casas atacadas, xeque, cravadas, roque, en passant (inclusive a exposição horizontal do rei), promoção, xeque-mate e afogamento. Também verifica repetição tripla/quíntupla, regras dos 50/75 lances e os casos de material insuficiente indicados no projeto. A repetição tripla e a regra dos 50 lances são reivindicáveis; quíntupla repetição e 75 lances encerram a partida automaticamente. Desistência e acordo mútuo também estão disponíveis.
 
-A geração de SAN inclui captura, roque, promoção, desambiguação por arquivo/fileira e sufixos `+`/`#`. FEN pode carregar uma posição com direitos de roque e casa en passant; PGN é produzido a partir do histórico SAN.
+A geração de SAN inclui captura, roque, promoção, desambiguação por arquivo/fileira e sufixos `+`/`#`. FEN pode carregar posições de teste com direitos de roque e en passant coerentes com o tabuleiro; fileiras excedentes, contadores malformados, reis adjacentes e direitos de roque sem Rei/Torre são rejeitados. PGN é produzido a partir do histórico SAN.
+
+Os sons são sintetizados no navegador (sem arquivos de áudio externos) e respeitam os temas Clássico, Suave e Desligado. A animação das peças pode ser desligada, suavizada ou intensificada; a preferência de acessibilidade do sistema reduz automaticamente movimento de peças, câmera e VFX.
 
 ## Modelos 3D opcionais
 

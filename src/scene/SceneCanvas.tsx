@@ -22,7 +22,7 @@ function Arena() {
 }
 
 export function SceneCanvas() {
-  return <Canvas dpr={[1, 1.65]} camera={{ position: [0, 15, 10], fov: 42, near: 0.1, far: 180 }} gl={{ antialias: true, powerPreference: 'high-performance' }}>
+  return <Canvas fallback={<div className="scene-loading scene-fallback" role="status">Este navegador não conseguiu iniciar o WebGL. Atualize o navegador ou tente outro dispositivo.</div>} dpr={[1, 1.5]} camera={{ position: [0, 15, 10], fov: 42, near: 0.1, far: 180 }} gl={{ antialias: true, powerPreference: 'high-performance' }}>
     <Arena />
   </Canvas>;
 }

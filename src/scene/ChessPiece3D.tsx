@@ -13,6 +13,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 interface ChessPiece3DProps {
   piece: Piece;
   pieceTheme?: PieceTheme;
+  animationLevel?: 'off' | 'low' | 'medium' | 'high';
   square?: Square;
   position: [number, number, number];
   onClick?: () => void;
@@ -45,10 +46,11 @@ function strikeAt(elapsed: number, windup: number, travel: number, hold: number,
   return 0;
 }
 
-function CombatWeaponRig({ piece, combatRole, combatStyle, combatStage, combatImpactMs }: Pick<ChessPiece3DProps, 'piece' | 'combatRole' | 'combatStyle' | 'combatStage' | 'combatImpactMs'>) {
+function CombatWeaponRig({ piece, combatRole, combatStyle, combatStage, combatImpactMs, animationLevel = 'medium' }: Pick<ChessPiece3DProps, 'piece' | 'combatRole' | 'combatStyle' | 'combatStage' | 'combatImpactMs' | 'animationLevel'>) {
   const weapon = useRef<THREE.Group>(null);
   useFrame(() => {
     if (!weapon.current || !combatRole || !combatStage?.startsWith('COMBAT_') || piece.type === 'b') return;
+    if (animationLevel === 'off') { weapon.current.rotation.set(0, 0, 0.72); return; }
     const elapsed = combatTimeline.elapsedMs;
     const impact = combatImpactMs ?? (piece.type === 'p' ? 325 : piece.type === 'n' ? 275 : piece.type === 'r' ? 760 : piece.type === 'q' ? 620 : 930);
     let angle = 0.72;
@@ -232,6 +234,25 @@ function animateCombatRoot(group: THREE.Group, props: ChessPiece3DProps, scaleBa
   }
 }
 
+function animationStrength(level: ChessPiece3DProps['animationLevel']): number {
+  return level === 'off' ? 0 : level === 'low' ? 0.5 : level === 'high' ? 1.2 : 1;
+}
+
+function blendCombatPose(group: THREE.Group, props: ChessPiece3DProps, scaleBase: number): void {
+  const strength = animationStrength(props.animationLevel);
+  group.position.set(
+    props.position[0] + (group.position.x - props.position[0]) * strength,
+    props.position[1] + (group.position.y - props.position[1]) * strength,
+    props.position[2] + (group.position.z - props.position[2]) * strength,
+  );
+  group.rotation.set(group.rotation.x * strength, group.rotation.y * strength, group.rotation.z * strength);
+  group.scale.set(
+    scaleBase + (group.scale.x - scaleBase) * strength,
+    scaleBase + (group.scale.y - scaleBase) * strength,
+    scaleBase + (group.scale.z - scaleBase) * strength,
+  );
+}
+
 function ProceduralPiece(props: ChessPiece3DProps) {
   const root = useRef<THREE.Group>(null);
   const moveStart = useRef<number | null>(null);
@@ -247,13 +268,15 @@ function ProceduralPiece(props: ChessPiece3DProps) {
     if (props.moving && !props.combatRole) {
       if (moveStart.current === null) moveStart.current = clock.elapsedTime;
       const progress = easeOutCubic(clamp01((clock.elapsedTime - moveStart.current) / 0.36));
-      group.position.set(props.position[0] + (props.moveOffset?.[0] ?? 0) * progress, props.position[1] + Math.sin(progress * Math.PI) * 0.1, props.position[2] + (props.moveOffset?.[1] ?? 0) * progress);
+      const lift = animationStrength(props.animationLevel);
+      group.position.set(props.position[0] + (props.moveOffset?.[0] ?? 0) * progress, props.position[1] + Math.sin(progress * Math.PI) * 0.1 * lift, props.position[2] + (props.moveOffset?.[1] ?? 0) * progress);
       return;
     }
     moveStart.current = null;
     animateCombatRoot(group, props, 1);
+    if (props.combatRole) blendCombatPose(group, props, 1);
   });
-  return <group ref={root} position={props.position} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}><NativeChessPiece piece={props.piece} theme={props.pieceTheme ?? 'classic'} /><CombatWeaponRig piece={props.piece} combatRole={props.combatRole} combatStyle={props.combatStyle} combatStage={props.combatStage} combatImpactMs={props.combatImpactMs} /></group>;
+  return <group ref={root} position={props.position} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}><NativeChessPiece piece={props.piece} theme={props.pieceTheme ?? 'classic'} /><CombatWeaponRig piece={props.piece} combatRole={props.combatRole} combatStyle={props.combatStyle} combatStage={props.combatStage} combatImpactMs={props.combatImpactMs} animationLevel={props.animationLevel} /></group>;
 }
 
 function GlbPiece(props: ChessPiece3DProps & { url: string }) {
@@ -270,13 +293,15 @@ function GlbPiece(props: ChessPiece3DProps & { url: string }) {
     const namedAction = Object.entries(actions).find(([name]) => name.toLowerCase() === clip)?.[1];
     const action = namedAction ?? actions.idle ?? actions.Idle ?? Object.values(actions)[0];
     for (const existing of Object.values(actions)) if (existing !== action) existing?.fadeOut(0.18);
+    if (props.animationLevel === 'off') { action?.stop(); return; }
     action?.reset().fadeIn(0.18).play();
+    if (action) action.timeScale = props.animationLevel === 'low' ? 0.65 : props.animationLevel === 'high' ? 1.18 : 1;
     return () => { action?.fadeOut(0.14); };
-  }, [actions, props.combatRole, props.combatStage, props.moving]);
+  }, [actions, props.animationLevel, props.combatRole, props.combatStage, props.moving]);
   useFrame(({ clock }) => {
     const group = root.current;
     if (!group) return;
-    Object.values(actions).forEach((action) => { if (action) action.paused = combatTimeline.frozen; });
+    Object.values(actions).forEach((action) => { if (action) action.paused = combatTimeline.frozen || props.animationLevel === 'off'; });
     if (!props.combatRole && props.square && boardDrag.active && boardDrag.from === props.square) {
       group.position.set(props.position[0] + boardDrag.x - boardDrag.originX, props.position[1] + 0.28 + Math.sin(clock.elapsedTime * 13) * 0.025, props.position[2] + boardDrag.z - boardDrag.originZ);
       group.rotation.set(0, Math.sin(clock.elapsedTime * 8) * 0.035, -0.035);
@@ -285,15 +310,17 @@ function GlbPiece(props: ChessPiece3DProps & { url: string }) {
     }
     if (props.moving && !props.combatRole) {
       if (moveStart.current === null) moveStart.current = clock.elapsedTime;
-      const t = clamp01((clock.elapsedTime - moveStart.current) / 0.36);
+      const t = props.animationLevel === 'off' ? 1 : clamp01((clock.elapsedTime - moveStart.current) / 0.36);
       const eased = easeOutCubic(t);
-      group.position.set(props.position[0] + (props.moveOffset?.[0] ?? 0) * eased, props.position[1] + Math.sin(t * Math.PI) * 0.1, props.position[2] + (props.moveOffset?.[1] ?? 0) * eased);
+      const lift = animationStrength(props.animationLevel);
+      group.position.set(props.position[0] + (props.moveOffset?.[0] ?? 0) * eased, props.position[1] + Math.sin(t * Math.PI) * 0.1 * lift, props.position[2] + (props.moveOffset?.[1] ?? 0) * eased);
       return;
     }
     moveStart.current = null;
     animateCombatRoot(group, props, 0.72);
+    if (props.combatRole) blendCombatPose(group, props, 0.72);
   });
-  return <group ref={root} position={props.position} scale={0.72} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}><Clone object={gltf.scene} /><CombatWeaponRig piece={props.piece} combatRole={props.combatRole} combatStyle={props.combatStyle} combatStage={props.combatStage} combatImpactMs={props.combatImpactMs} /></group>;
+  return <group ref={root} position={props.position} scale={0.72} onPointerDown={(event) => { event.stopPropagation(); props.onDragStart ? props.onDragStart(event) : props.onClick?.(); }}><Clone object={gltf.scene} /><CombatWeaponRig piece={props.piece} combatRole={props.combatRole} combatStyle={props.combatStyle} combatStage={props.combatStage} combatImpactMs={props.combatImpactMs} animationLevel={props.animationLevel} /></group>;
 }
 
 export function ChessPiece3D(props: ChessPiece3DProps) {

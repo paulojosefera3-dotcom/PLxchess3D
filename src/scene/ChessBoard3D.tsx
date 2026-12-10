@@ -10,6 +10,8 @@ import { ChessPiece3D } from './ChessPiece3D';
 import { BOARD_THEMES, useLearningStore } from '../store/useLearningStore';
 import { createBoardTexture, createZebraEdgeTexture } from './boardTexture';
 import { boardDrag, clearBoardDrag } from './boardInteraction';
+import { playChessSound, unlockChessAudio } from './chessAudio';
+import { useReducedMotion } from './useReducedMotion';
 
 const algebraic = (file: number, rank: number): Square => `${'abcdefgh'[file]}${rank + 1}` as Square;
 const worldPosition = (file: number, rank: number, inverted: boolean): [number, number, number] => [inverted ? 3.5 - file : file - 3.5, 0.08, inverted ? rank - 3.5 : 3.5 - rank];
@@ -34,6 +36,9 @@ export function ChessBoard3D() {
   const showCoordinates = useLearningStore((state) => state.showCoordinates);
   const showLegalMoves = useLearningStore((state) => state.showLegalMoves);
   const highlightLastMove = useLearningStore((state) => state.highlightLastMove);
+  const pieceAnimation = useLearningStore((state) => state.pieceAnimation);
+  const soundTheme = useLearningStore((state) => state.soundTheme);
+  const reducedMotion = useReducedMotion();
   const [dragTarget, setDragTarget] = useState<Square | null>(null);
   const dragTargetRef = useRef<Square | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -43,6 +48,7 @@ export function ChessBoard3D() {
   const inverted = mode === 'local' && autoInvert && position.turn === 'b';
   const last = position.history.at(-1)?.move;
   const status = useMemo(() => getGameStatus(position), [position]);
+  const previousHistoryLength = useRef(position.history.length);
   const palette = BOARD_THEMES[boardTheme];
   const woodTextures = useMemo(() => palette.texture ? {
     light: createBoardTexture(palette.texture, palette.light),
@@ -59,6 +65,14 @@ export function ChessBoard3D() {
     clearBoardDrag();
     gl.domElement.style.cursor = '';
   }, [gl]);
+  useEffect(() => {
+    const previousLength = previousHistoryLength.current;
+    previousHistoryLength.current = position.history.length;
+    if (position.history.length <= previousLength) return;
+    const san = position.history.at(-1)?.san ?? '';
+    if (san.includes('x')) return;
+    playChessSound(san.endsWith('#') ? 'check' : 'move', soundTheme);
+  }, [position.history, soundTheme]);
   const updateDragPointer = (event: PointerEvent): Square | null => {
     const rect = gl.domElement.getBoundingClientRect();
     pointerNdc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
@@ -77,6 +91,7 @@ export function ChessBoard3D() {
   const beginPieceDrag = (square: Square, event: ThreeEvent<PointerEvent>) => {
     const nativeEvent = event.nativeEvent;
     if (nativeEvent.button !== 0 || combatStage !== 'IDLE_SELECTION') return;
+    unlockChessAudio(soundTheme);
     const piece = useGameStore.getState().position.board[squareToIndex(square)];
     if (!piece) return;
     if (piece.color !== useGameStore.getState().position.turn) {
@@ -155,7 +170,7 @@ export function ChessBoard3D() {
     const moving = Boolean(piece && pendingMove?.from === square && combatStage === 'MOVING_PIECE');
     const moveTarget = moving && pendingMove ? worldPosition('abcdefgh'.indexOf(pendingMove.to[0]!), Number(pendingMove.to[1]) - 1, inverted) : null;
     const markerColor = isCheck ? '#fb4663' : isDragTarget ? targets.includes(square) ? '#85f3c5' : '#ff727d' : isSelected ? '#ffe28a' : isTarget ? (piece ? '#ff727d' : '#85f3c5') : '#f0bf67';
-    squares.push(<group key={square} position={[x, 0, z]} onClick={(event) => { event.stopPropagation(); selectSquare(square); }}>
+    squares.push(<group key={square} position={[x, 0, z]} onClick={(event) => { event.stopPropagation(); unlockChessAudio(soundTheme); selectSquare(square); }}>
       <mesh receiveShadow position={[0, -0.065, 0]}>
         <boxGeometry args={[0.98, 0.13, 0.98]} />
         <meshToonMaterial color={woodTextures ? '#ffffff' : isLight ? palette.light : palette.dark} map={woodTextures?.[isLight ? 'light' : 'dark']} />
@@ -167,7 +182,7 @@ export function ChessBoard3D() {
       {(isTarget || isDragTarget) && !piece && <mesh position={[0, 0.018, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.12, 20]} /><meshBasicMaterial color="#adffe0" transparent opacity={0.75} depthWrite={false} />
       </mesh>}
-      {piece && <ChessPiece3D piece={piece} pieceTheme={pieceTheme} square={square} position={[0, 0.035, 0]} moving={moving} moveOffset={moveTarget ? [moveTarget[0] - x, moveTarget[2] - z] : undefined} onClick={() => selectSquare(square)} onDragStart={(event) => beginPieceDrag(square, event)} />}
+      {piece && <ChessPiece3D piece={piece} pieceTheme={pieceTheme} animationLevel={reducedMotion ? 'off' : pieceAnimation} square={square} position={[0, 0.035, 0]} moving={moving} moveOffset={moveTarget ? [moveTarget[0] - x, moveTarget[2] - z] : undefined} onClick={() => selectSquare(square)} onDragStart={(event) => beginPieceDrag(square, event)} />}
     </group>);
   }
 

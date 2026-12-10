@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { chooseAiMove } from '../chess/ai';
+import { requestAiMove } from '../chess/aiClient';
 import { makeMove } from '../chess/engine';
 import { AccountPanel } from './AccountPanel';
 import { AccountAccessPage } from './AccountAccessPage';
@@ -124,14 +124,22 @@ function LearnPage({ navigate }: Pick<HubPageProps, 'navigate'>) {
 function CoachPage({ navigate }: Pick<HubPageProps, 'navigate'>) {
   const position = useGameStore((state) => state.position);
   const [suggestion, setSuggestion] = useState<{ san: string; move: string; isCheck: boolean } | null>(null);
-  const analyze = () => {
-    const move = chooseAiMove(position, 'medium');
-    if (!move) { setSuggestion({ san: 'Sem lance legal', move: '', isCheck: false }); return; }
-    const next = makeMove(position, move);
-    setSuggestion({ san: next.history.at(-1)?.san ?? `${move.from}–${move.to}`, move: `${move.from} → ${move.to}`, isCheck: Boolean(next.history.at(-1)?.san.match(/[+#]$/)) });
+  const [analyzing, setAnalyzing] = useState(false);
+  const analyze = async () => {
+    if (analyzing) return;
+    const snapshot = position;
+    setAnalyzing(true);
+    try {
+      const move = await requestAiMove(snapshot, 'medium');
+      if (useGameStore.getState().position !== snapshot) return;
+      if (!move) { setSuggestion({ san: 'Sem lance legal', move: '', isCheck: false }); return; }
+      const next = makeMove(snapshot, move);
+      setSuggestion({ san: next.history.at(-1)?.san ?? `${move.from}–${move.to}`, move: `${move.from} → ${move.to}`, isCheck: Boolean(next.history.at(-1)?.san.match(/[+#]$/)) });
+    } catch { setSuggestion({ san: 'Análise indisponível', move: 'Tente novamente em instantes.', isCheck: false }); }
+    finally { setAnalyzing(false); }
   };
   return <div className="hub-page"><PageHeading eyebrow="TREINADOR" title="Pense um lance à frente" description="Peça uma sugestão para a posição atual ou siga um exercício guiado." />
-    <div className="coach-layout"><section className="surface-card coach-main"><span className="coach-emblem">♞</span><span className="eyebrow">TREINADOR PLxchess3D</span><h2>Qual é o plano nesta posição?</h2><p>Use o motor local para encontrar um lance legal, confira o SAN e teste a sugestão no tabuleiro. A ferramenta está disponível sem limite.</p>{suggestion && <div className="coach-answer"><small>SUGESTÃO DO MOTOR</small><strong>{suggestion.san}</strong><span>{suggestion.move}{suggestion.isCheck ? ' · xeque' : ''}</span></div>}<button className="primary-button" onClick={analyze}>{suggestion ? 'Analisar novamente' : 'Analisar lance sugerido'}</button></section><aside className="surface-card coach-side"><span className="eyebrow">SEU TREINO</span><h3>O que observar</h3><ul><li>Seu rei está seguro?</li><li>Há uma captura com ganho de material?</li><li>Alguma peça sua está sem defesa?</li></ul><button className="subtle-button full-button" onClick={() => navigate('learn')}>Abrir plano de aulas</button><button className="subtle-button full-button" onClick={() => navigate('puzzles')}>Treinar tática</button></aside></div>
+    <div className="coach-layout"><section className="surface-card coach-main"><span className="coach-emblem">♞</span><span className="eyebrow">TREINADOR PLxchess3D</span><h2>Qual é o plano nesta posição?</h2><p>Use o motor local para encontrar um lance legal, confira o SAN e teste a sugestão no tabuleiro. A ferramenta está disponível sem limite.</p>{suggestion && <div className="coach-answer"><small>SUGESTÃO DO MOTOR</small><strong>{suggestion.san}</strong><span>{suggestion.move}{suggestion.isCheck ? ' · xeque' : ''}</span></div>}<button className="primary-button" disabled={analyzing} onClick={() => void analyze()}>{analyzing ? 'Analisando posição…' : suggestion ? 'Analisar novamente' : 'Analisar lance sugerido'}</button></section><aside className="surface-card coach-side"><span className="eyebrow">SEU TREINO</span><h3>O que observar</h3><ul><li>Seu rei está seguro?</li><li>Há uma captura com ganho de material?</li><li>Alguma peça sua está sem defesa?</li></ul><button className="subtle-button full-button" onClick={() => navigate('learn')}>Abrir plano de aulas</button><button className="subtle-button full-button" onClick={() => navigate('puzzles')}>Treinar tática</button></aside></div>
   </div>;
 }
 
