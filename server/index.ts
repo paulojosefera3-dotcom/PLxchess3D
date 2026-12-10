@@ -81,13 +81,20 @@ function restoreAccounts(saved: unknown): void {
 
 async function initializeAccountStore(): Promise<void> {
   if (usesSupabase) {
-    const response = await fetch(`${supabaseUrl}/rest/v1/chessbound_accounts?select=record`, {
-      headers: { apikey: supabaseServiceKey!, Authorization: `Bearer ${supabaseServiceKey}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error(`Supabase indisponível (${response.status}); inicialização interrompida para proteger os dados.`);
-    const rows = await response.json() as Array<{ record?: unknown }>;
-    restoreAccounts(rows.map((row) => row.record));
+    const savedRecords: unknown[] = [];
+    const pageSize = 100;
+    for (let offset = 0; ; offset += pageSize) {
+      const response = await fetch(`${supabaseUrl}/rest/v1/chessbound_accounts?select=username,record&order=username.asc&limit=${pageSize}&offset=${offset}`, {
+        headers: { apikey: supabaseServiceKey!, Authorization: `Bearer ${supabaseServiceKey}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error(`Supabase indisponível (${response.status}); inicialização interrompida para proteger os dados.`);
+      const rows = await response.json() as Array<{ record?: unknown }>;
+      if (!Array.isArray(rows)) throw new Error('Supabase retornou um formato de contas inválido.');
+      savedRecords.push(...rows.map((row) => row.record));
+      if (rows.length < pageSize) break;
+    }
+    restoreAccounts(savedRecords);
     console.info(`Account store ready: Supabase (${accounts.size} accounts loaded)`);
     return;
   }
