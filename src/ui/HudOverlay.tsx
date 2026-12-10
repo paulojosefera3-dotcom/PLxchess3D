@@ -11,6 +11,8 @@ import { useMultiplayerStore } from '../net/multiplayerStore';
 import { useProfileStore } from '../auth/profileStore';
 import { PlayerAvatar } from './PlayerAvatar';
 import { TimeControlPicker } from './TimeControlPicker';
+import { BoardThemePicker } from './BoardThemePicker';
+import { BOARD_THEMES, useLearningStore } from '../store/useLearningStore';
 
 const stageLabel: Record<CombatStage, string> = {
   IDLE_SELECTION: '', MOVING_PIECE: 'Avanço tático', COMBAT_INTRO: 'O duelo começa', COMBAT_CLASH: 'Choque de lâminas',
@@ -35,6 +37,7 @@ export function HudOverlay() {
   const clockActiveColor = useGameStore((state) => state.clockActiveColor);
   const resultText = useGameStore((state) => state.resultText); const drawOffered = useGameStore((state) => state.drawOffered);
   const autoInvert = useGameStore((state) => state.autoInvertCamera);
+  const boardTheme = useLearningStore((state) => state.boardTheme);
   const signedInProfile = useProfileStore((state) => state.profile);
   const onlinePlayers = useMultiplayerStore((state) => state.players);
   const opponentConnected = useMultiplayerStore((state) => state.opponentConnected);
@@ -97,6 +100,10 @@ export function HudOverlay() {
         </select></label>}
         <TimeControlPicker value={timeControl} onChange={(control) => useGameStore.getState().setTimeControl(control)} disabled={mode === 'online' || position.history.length > 0} />
       </div>
+      <details className="board-theme-disclosure">
+        <summary><span>🎨 Aparência do tabuleiro</span><small>{BOARD_THEMES[boardTheme].label}</small></summary>
+        <BoardThemePicker />
+      </details>
       <AccountPanel />
       <MultiplayerPanel />
       <div className="camera-controls">

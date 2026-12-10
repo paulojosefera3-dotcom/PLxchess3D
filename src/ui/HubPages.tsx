@@ -12,6 +12,7 @@ import { useProfileStore } from '../auth/profileStore';
 import type { AppPage, LocalGameMode } from './navigation';
 import { getTimeControlPreset, type TimeControlSettings } from '../chess/timeControls';
 import { TimeControlPicker } from './TimeControlPicker';
+import { BoardThemePicker } from './BoardThemePicker';
 
 export const DAILY_PUZZLE = {
   id: 'daily-scholars-mate',
@@ -198,8 +199,6 @@ function ProfilePage({ navigate }: Pick<HubPageProps, 'navigate'>) {
   </div>;
 }
 function SettingsPage() {
-  const theme = useLearningStore((state) => state.boardTheme);
-  const setTheme = useLearningStore((state) => state.setBoardTheme);
   const pieceTheme = useLearningStore((state) => state.pieceTheme);
   const setPieceTheme = useLearningStore((state) => state.setPieceTheme);
   const showCoordinates = useLearningStore((state) => state.showCoordinates);
@@ -226,8 +225,7 @@ function SettingsPage() {
         <label className="setting-label">Conjunto de peças<select value={pieceTheme} onChange={(event) => setPieceTheme(event.target.value as typeof pieceTheme)}><option value="classic">Clássico esculpido</option><option value="napoleonic">Napoleônico · Cavalo de Napoleão</option><option value="medieval">Reinos medievais</option></select></label>
         <div className={'piece-set-preview piece-set-' + pieceTheme} aria-label={'Prévia do conjunto ' + pieceTheme}><span aria-hidden="true">♜ ♞ ♝ ♛ ♚ ♟</span><small>Marfim claro · obsidiana escura · detalhes do conjunto selecionado</small></div>
         <p className="appearance-description">{pieceDescriptions[pieceTheme]}</p>
-        <label className="setting-label">Tema do tabuleiro<select value={theme} onChange={(event) => setTheme(event.target.value as keyof typeof BOARD_THEMES)}>{Object.entries(BOARD_THEMES).map(([id, board]) => <option value={id} key={id}>{board.label}</option>)}</select></label>
-        <div className="board-theme-swatches">{Object.entries(BOARD_THEMES).map(([id, board]) => <button type="button" key={id} className={theme === id ? 'theme-swatch selected' : 'theme-swatch'} aria-label={board.label} title={board.label} onClick={() => setTheme(id as keyof typeof BOARD_THEMES)}><i style={{ background: board.light }} /><i style={{ background: board.dark }} /></button>)}</div>
+        <BoardThemePicker />
         <SettingToggle label="Destacar o tema do adversário" checked={opponentTheme} onChange={(value) => setPreference('highlightOpponentTheme', value)} />
         <SettingToggle label="Animações de resultado" checked={animations} onChange={(value) => setPreference('resultAnimations', value)} />
         <SettingToggle label="Mostrar coordenadas do tabuleiro" checked={showCoordinates} onChange={(value) => setPreference('showCoordinates', value)} />
