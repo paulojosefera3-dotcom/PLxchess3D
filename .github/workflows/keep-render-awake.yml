@@ -1,0 +1,30 @@
+name: Keep Render awake
+
+on:
+  schedule:
+    # Stagger away from the start of the hour to reduce GitHub queue delays.
+    - cron: "2,12,22,32,42,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - name: Ping the Render health endpoint
+        shell: bash
+        run: >-
+          curl --fail --silent --show-error
+          --max-time 70
+          --retry 2
+          --retry-connrefused
+          --retry-delay 5
+          --output /dev/null
+          https://plxchess3d-arena-09dp.onrender.com/api/health
