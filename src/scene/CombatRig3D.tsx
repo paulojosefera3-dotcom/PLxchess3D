@@ -20,7 +20,7 @@ export function CombatRig3D() {
   const archetype = useMemo(() => attacker ? COMBAT_ARCHETYPES[attacker.type] : null, [attacker]);
 
   useFrame((_, delta) => {
-    advanceCombatTimeline(combat.stage, delta, archetype?.impactMs ?? 600, archetype?.hitstopMs ?? 100);
+    advanceCombatTimeline(combat.stage, delta, archetype?.impactMs ?? 600, archetype?.hitstopMs ?? 100, archetype?.impactMarkersMs);
     if (arena.current) arena.current.rotation.y += delta * (combat.stage === 'COMBAT_INTRO' ? 0.22 : 0.95);
     const flash = combatTimeline.impactTriggered ? Math.max(0, 1 - combatTimeline.impactAgeMs / 330) : 0;
     if (impactLight.current) impactLight.current.intensity = 1.8 + flash * 11;
@@ -44,10 +44,10 @@ export function CombatRig3D() {
     <pointLight position={[-1.3, 2.6, 0.4]} color={attacker.color === 'w' ? '#ffd89a' : '#ff777f'} intensity={2.1} distance={7} />
     <pointLight position={[1.4, 1.8, -0.3]} color={defender.color === 'w' ? '#f6d69a' : '#bd526b'} intensity={1.5} distance={6} />
     <group position={[-1.28, 0.03, 0.12]}>
-      <ChessPiece3D piece={attacker} pieceTheme={pieceTheme} position={[0, 0, 0]} combatRole="attacker" combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} />
+      <ChessPiece3D piece={attacker} pieceTheme={pieceTheme} position={[0, 0, 0]} combatRole="attacker" combatStyle={attacker.type} combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} />
     </group>
     <group position={[1.28, 0.03, -0.08]} rotation={[0, Math.PI, 0]}>
-      <ChessPiece3D piece={defender} pieceTheme={pieceTheme} position={[0, 0, 0]} combatRole="defender" combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} />
+      <ChessPiece3D piece={defender} pieceTheme={pieceTheme} position={[0, 0, 0]} combatRole="defender" combatStyle={attacker.type} combatStage={combat.stage} combatDuration={archetype.durationMs} combatImpactMs={archetype.impactMs} />
     </group>
     <CombatVfx3D kind={archetype.vfx} stage={combat.stage} impactMs={archetype.impactMs} />
   </group>;

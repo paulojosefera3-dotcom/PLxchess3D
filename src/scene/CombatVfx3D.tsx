@@ -13,12 +13,16 @@ export function CombatVfx3D({ kind, stage, impactMs }: CombatVfx3DProps) {
   const root = useRef<THREE.Group>(null);
   const slash = useRef<THREE.Group>(null);
   const slashMaterial = useRef<THREE.MeshBasicMaterial>(null);
+  const slashCoreMaterial = useRef<THREE.MeshBasicMaterial>(null);
+  const comboTrailA = useRef<THREE.MeshBasicMaterial>(null);
+  const comboTrailB = useRef<THREE.MeshBasicMaterial>(null);
   const shockwave = useRef<THREE.Group>(null);
   const shockMaterial = useRef<THREE.MeshBasicMaterial>(null);
   const beam = useRef<THREE.Group>(null);
   const beamMaterial = useRef<THREE.MeshBasicMaterial>(null);
   const material = useRef<THREE.PointsMaterial>(null);
   const geometry = useRef<THREE.BufferGeometry>(null);
+  const sparks = useRef<THREE.Group>(null);
   const { particles, origins } = useMemo(() => {
     const values = new Float32Array(96 * 3);
     const start = new Float32Array(96 * 3);
@@ -40,7 +44,12 @@ export function CombatVfx3D({ kind, stage, impactMs }: CombatVfx3DProps) {
     const resolution = stage === 'COMBAT_RESOLUTION';
     const finish = clamp01(elapsed / 760);
     const impactFade = didImpact ? Math.max(0, 1 - impactAge / 520) : 0;
-    const trailWindow = stage === 'COMBAT_CLASH' ? Math.max(0, 1 - Math.abs(elapsed - impactMs + 90) / 230) : 0;
+    const queenFirstHit = stage === 'COMBAT_CLASH' && kind === 'combo' ? Math.max(0, 1 - Math.abs(elapsed - 280) / 145) : 0;
+    const queenFinalHit = stage === 'COMBAT_CLASH' && kind === 'combo' ? Math.max(0, 1 - Math.abs(elapsed - impactMs) / 155) : 0;
+    const trailWindow = stage === 'COMBAT_CLASH'
+      ? kind === 'combo' ? Math.max(queenFirstHit, queenFinalHit) : Math.max(0, 1 - Math.abs(elapsed - impactMs) / 230)
+      : 0;
+    const sparkPulse = Math.max(impactFade, queenFirstHit * 0.92, queenFinalHit * 0.92);
 
     if (root.current) {
       const introPulse = stage === 'COMBAT_INTRO' ? 0.78 + Math.sin(elapsed * 0.009) * 0.035 : 1;
@@ -49,13 +58,18 @@ export function CombatVfx3D({ kind, stage, impactMs }: CombatVfx3DProps) {
       root.current.rotation.y = Math.sin(elapsed * 0.002) * 0.08;
     }
     if (slash.current) {
-      const slashProgress = easeOut((elapsed - (impactMs - 250)) / 330);
-      slash.current.rotation.set(0.42, Math.sin(elapsed * 0.002) * 0.28, -0.86 + slashProgress * 1.72);
+      const slashStart = kind === 'combo' ? elapsed < 440 ? 110 : 440 : impactMs - 250;
+      const slashProgress = easeOut((elapsed - slashStart) / 330);
+      const cutDirection = kind === 'combo' && elapsed < 440 ? -1 : 1;
+      slash.current.rotation.set(0.42, cutDirection * 0.18 + Math.sin(elapsed * 0.002) * 0.28, cutDirection * 0.86 + slashProgress * 1.72);
       slash.current.scale.setScalar(0.72 + slashProgress * 0.54 + impactFade * 0.25);
     }
     if (slashMaterial.current) {
       slashMaterial.current.opacity = stage === 'COMBAT_INTRO' ? 0.1 : trailWindow * 0.92 + impactFade * 0.38;
     }
+    if (slashCoreMaterial.current) slashCoreMaterial.current.opacity = stage === 'COMBAT_INTRO' ? 0 : trailWindow * 0.78 + impactFade * 0.28;
+    if (comboTrailA.current) comboTrailA.current.opacity = trailWindow * 0.62 + impactFade * 0.18;
+    if (comboTrailB.current) comboTrailB.current.opacity = trailWindow * 0.58 + impactFade * 0.16;
     if (shockwave.current) {
       const wave = didImpact ? 0.25 + easeOut(impactAge / 390) * 2.8 : 0.001;
       shockwave.current.scale.setScalar(Math.max(0.001, wave));
@@ -73,20 +87,35 @@ export function CombatVfx3D({ kind, stage, impactMs }: CombatVfx3DProps) {
 
     if (geometry.current) {
       const attribute = geometry.current.getAttribute('position') as THREE.BufferAttribute;
-      const scatter = resolution ? finish * 2.2 : didImpact ? easeOut(impactAge / 190) * 1.45 : stage === 'COMBAT_INTRO' ? 0.04 : 0;
+      const scatter = resolution ? finish * 2.2 : didImpact ? impactFade * 1.45 : stage === 'COMBAT_INTRO' ? 0.04 : 0;
       for (let i = 0; i < particles.length; i += 3) {
         const index = i / 3;
         const angle = index * 2.399;
         particles[i] = origins[i] + Math.cos(angle) * scatter;
-        particles[i + 1] = origins[i + 1] + (didImpact ? easeOut(impactAge / 250) * ((index % 7) * 0.12 + 0.12) : 0) + (resolution ? finish * 0.72 : 0);
+        particles[i + 1] = origins[i + 1] + (didImpact ? impactFade * ((index % 7) * 0.12 + 0.12) : 0) + (resolution ? finish * 0.72 : 0);
         particles[i + 2] = origins[i + 2] + Math.sin(angle) * scatter;
       }
       attribute.needsUpdate = true;
       geometry.current.computeBoundingSphere();
     }
     if (material.current) {
-      material.current.opacity = resolution ? 0.9 * (1 - finish * 0.65) : didImpact ? impactFade : stage === 'COMBAT_INTRO' ? 0.2 : trailWindow * 0.45;
+      material.current.opacity = resolution ? 0.9 * (1 - finish * 0.65) : didImpact ? impactFade : stage === 'COMBAT_INTRO' ? 0.2 : Math.max(trailWindow * 0.58, sparkPulse * 0.72);
       material.current.size = combatTimeline.frozen ? 0.13 : didImpact ? 0.1 : 0.065;
+    }
+    if (sparks.current) {
+      sparks.current.children.forEach((spark, index) => {
+        if (!(spark instanceof THREE.Mesh)) return;
+        const base = spark.userData.basePosition as THREE.Vector3 | undefined;
+        if (!base) spark.userData.basePosition = spark.position.clone();
+        const origin = spark.userData.basePosition as THREE.Vector3;
+        const angle = index * 0.77;
+        const burst = sparkPulse * (0.16 + (index % 4) * 0.035);
+        spark.position.set(origin.x + Math.cos(angle) * burst, origin.y + sparkPulse * (index % 3) * 0.08, origin.z + Math.sin(angle) * burst);
+        spark.rotation.set(angle * 0.7, angle, angle * 1.3 + elapsed * 0.008);
+        spark.scale.setScalar(0.65 + sparkPulse * 1.5);
+        const sparkMaterial = spark.material as THREE.MeshBasicMaterial;
+        sparkMaterial.opacity = stage === 'COMBAT_CLASH' ? Math.max(0.08, sparkPulse * (0.7 + (index % 3) * 0.1)) : resolution ? Math.max(0, 0.5 - finish * 0.45) : 0.12;
+      });
     }
   });
 
@@ -104,15 +133,15 @@ export function CombatVfx3D({ kind, stage, impactMs }: CombatVfx3DProps) {
     </>}
     {hasSlash && <group ref={slash} position={[0, 1.08, 0]}>
       <mesh><torusGeometry args={[1.15, 0.075, 7, 48, Math.PI * 1.18]} /><meshBasicMaterial ref={slashMaterial} color={color} transparent opacity={0} depthWrite={false} /></mesh>
-      <mesh position={[0, 0, 0.035]} rotation={[0, 0, -0.23]}><torusGeometry args={[0.91, 0.026, 5, 40, Math.PI * 0.92]} /><meshBasicMaterial color="#ffffff" transparent opacity={0.68} depthWrite={false} /></mesh>
+      <mesh position={[0, 0, 0.035]} rotation={[0, 0, -0.23]}><torusGeometry args={[0.91, 0.026, 5, 40, Math.PI * 0.92]} /><meshBasicMaterial ref={slashCoreMaterial} color="#ffffff" transparent opacity={0} depthWrite={false} /></mesh>
     </group>}
     {(kind === 'shockwave' || kind === 'royal') && <group ref={shockwave} position={[0, 0.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <mesh><ringGeometry args={[0.38, 0.56, 56]} /><meshBasicMaterial ref={shockMaterial} color={color} transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} /></mesh>
       <mesh><ringGeometry args={[0.58, 0.64, 56]} /><meshBasicMaterial color="#fff2c4" transparent opacity={0.34} side={THREE.DoubleSide} depthWrite={false} /></mesh>
     </group>}
     {kind === 'combo' && <>
-      <mesh position={[-0.38, 0.86, 0.08]} rotation={[0, 0, -0.82]}><boxGeometry args={[2.05, 0.035, 0.035]} /><meshBasicMaterial color="#fff8df" transparent opacity={0.62} depthWrite={false} /></mesh>
-      <mesh position={[0.38, 1.12, -0.06]} rotation={[0, 0, 0.5]}><boxGeometry args={[1.75, 0.03, 0.03]} /><meshBasicMaterial color="#ffd88b" transparent opacity={0.58} depthWrite={false} /></mesh>
+      <mesh position={[-0.38, 0.86, 0.08]} rotation={[0, 0, -0.82]}><boxGeometry args={[2.05, 0.035, 0.035]} /><meshBasicMaterial ref={comboTrailA} color="#fff8df" transparent opacity={0} depthWrite={false} /></mesh>
+      <mesh position={[0.38, 1.12, -0.06]} rotation={[0, 0, 0.5]}><boxGeometry args={[1.75, 0.03, 0.03]} /><meshBasicMaterial ref={comboTrailB} color="#ffd88b" transparent opacity={0} depthWrite={false} /></mesh>
     </>}
     {kind === 'royal' && <mesh position={[0, 1.18, 0]} rotation={[0.5, 0.3, 0.75]}>
       <torusGeometry args={[0.78, 0.036, 6, 38, Math.PI * 1.05]} /><meshBasicMaterial color="#fff5d5" transparent opacity={0.56} depthWrite={false} />
@@ -121,8 +150,8 @@ export function CombatVfx3D({ kind, stage, impactMs }: CombatVfx3DProps) {
       <bufferGeometry ref={geometry}><bufferAttribute attach="attributes-position" args={[particles, 3]} /></bufferGeometry>
       <pointsMaterial ref={material} color={resolving ? '#f4a06b' : color} size={0.08} transparent opacity={0.75} depthWrite={false} sizeAttenuation />
     </points>
-    {(stage === 'COMBAT_CLASH' || resolving) && Array.from({ length: 11 }, (_, i) => <mesh key={i} position={[Math.cos(i * 0.77) * (0.48 + (i % 3) * 0.13), 0.9 + (i % 4) * 0.21, Math.sin(i * 0.77) * (0.28 + (i % 2) * 0.16)]}>
-      <icosahedronGeometry args={[0.045 + (i % 3) * 0.019, 0]} /><meshBasicMaterial color={i % 2 ? '#fff5d3' : '#f38a61'} transparent opacity={combatTimeline.impactTriggered ? Math.max(0, 1 - combatTimeline.impactAgeMs / 440) : 0.22} />
-    </mesh>)}
+    {(stage === 'COMBAT_CLASH' || resolving) && <group ref={sparks}>{Array.from({ length: 11 }, (_, i) => <mesh key={i} position={[Math.cos(i * 0.77) * (0.48 + (i % 3) * 0.13), 0.9 + (i % 4) * 0.21, Math.sin(i * 0.77) * (0.28 + (i % 2) * 0.16)]}>
+      <icosahedronGeometry args={[0.045 + (i % 3) * 0.019, 0]} /><meshBasicMaterial color={i % 2 ? '#fff5d3' : '#f38a61'} transparent opacity={0.22} />
+    </mesh>)}</group>}
   </group>;
 }

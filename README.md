@@ -58,12 +58,12 @@ O arquivo local é gravado atomicamente e com permissão restrita quando o siste
 ## Como jogar
 
 - A tela inicial funciona como hub: **Jogar**, **Entrar**, **Criar conta**, **Problemas**, **Aprender**, **Treinador**, **Estatísticas**, **Amigos**, **Variantes**, **Histórico** e **Configurações** ficam na navegação lateral (na base da tela em celular).
-- Clique em uma peça para selecioná-la. As casas legais ficam marcadas; clique numa delas para mover.
-- Ao capturar, o duelo da peça atacante começa. Use **Pular luta** durante a cena ou habilite o salto automático nas configurações.
+- Clique em uma peça para selecioná-la e clique numa casa marcada, ou arraste a peça diretamente até a casa de destino. A peça acompanha o ponteiro e destaca a casa sob ela; lances ilegais são descartados. No celular, arraste com um dedo para mover a peça.
+- Ao capturar, começa um duelo anime medieval específico para cada peça, com antecipação, arma/feitiço, cortes ou impacto, hitstop, reação do defensor, faíscas e finalização. Use **Pular luta** durante a cena ou habilite o salto automático nas configurações.
 - Ao promover um peão, escolha Rainha, Torre, Bispo ou Cavalo no modal.
 - Escolha 2 jogadores locais ou IA. A IA oferece três níveis de busca Minimax com poda alpha-beta.
 - Escolha Sem tempo, Ultrabullet, Bullet, Blitz, Rápidas, Clássicas ou um relógio personalizado (1–180 minutos e incremento de 0–60 segundos). Exemplos: 1+0, 2+1, 3+2, 5+3, 10+5, 15+10, 30+20 e 90+30. O incremento é aplicado a cada lance; os relógios locais pausam durante a luta.
-- A câmera é livre: arraste para orbitar, use a roda do mouse ou a pinça para aproximar/afastar e o botão direito para deslocar o enquadramento. No celular, arraste com um dedo para orbitar e use dois dedos para zoom/deslocamento. Os limites mantêm a câmera acima do tabuleiro.
+- A câmera é livre: arraste uma peça para movê-la; arraste uma área vazia para orbitar. Use a roda do mouse ou a pinça para aproximar/afastar e o botão direito para deslocar o enquadramento. No celular, arraste uma peça para mover e use uma área vazia para orbitar; dois dedos controlam zoom/deslocamento. Os limites mantêm a câmera acima do tabuleiro.
 - O painel permite oferecer/aceitar empate, reivindicar repetição tripla ou 50 lances, desistir, copiar PGN e importar/exportar FEN.
 
 ## Contas e perfis

@@ -72,6 +72,8 @@ HUD ── MultiplayerTransport ── WebSocket ── servidor autoritativo
 - Use nomes de casas algébricas (`e4`) na API; o índice interno de 0 a 63 começa em `a1`.
 - O tabuleiro guarda peças imutáveis (`color` + `type`). Gere candidatos e filtre os lances que deixam o próprio rei atacado antes de entregar movimentos à interface.
 - O estado de combate vive no Zustand/reducer, não em `useFrame`. O relógio monotônico em `src/combat/timeline.ts` aplica hitstop sem disparar atualizações do React. No loop de renderização, mutações ficam restritas a refs de Three.js.
+- Os impactos e pontos de hitstop ficam declarados nos arquétipos de `src/combat/archetypes.ts`; combos podem ter mais de um marco de impacto. A timeline avança sem atualizar React e o prazo do store inclui cada hitstop.
+- O arraste captura o ponteiro no canvas, projeta a posição sobre um plano do tabuleiro e escreve o snapshot transitório em `src/scene/boardInteraction.ts`. O `useFrame` move apenas o grupo visual; ao soltar, a camada de interface envia um destino apenas se estiver na lista de lances legais. A seleção por clique continua disponível.
 - `CameraRig` configura uma vista superior fixa: câmera perpendicular ao tabuleiro, sem OrbitControls, dolly ou tremor. A opção local de virar o tabuleiro troca a orientação das casas sem deslocar a câmera.
 - As peças nativas de `src/scene/pieces/` usam perfis torneados suavizados, materiais físicos de marfim/obsidiana e silhuetas detalhadas por papel. Um GLB em `public/models/pieces/` continua tendo prioridade quando disponível.
 - Tipos públicos ficam em `types.ts`; prefira `import type` quando o import só for usado pelo compilador.
