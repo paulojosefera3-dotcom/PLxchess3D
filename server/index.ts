@@ -81,6 +81,26 @@ function restoreAccounts(saved: unknown): void {
   }
 }
 
+async function updateUnplayedInitialRatings(): Promise<void> {
+  const changed: AccountRecord[] = [];
+  for (const account of accounts.values()) {
+    const profile = account.profile;
+    if (!isChessExperienceLevel(profile.experienceLevel)) continue;
+    const stats = profile.stats;
+    const recordedGames = (Array.isArray(profile.history) ? profile.history.length : 0)
+      + (stats?.wins ?? 0) + (stats?.losses ?? 0) + (stats?.draws ?? 0);
+    if (recordedGames > 0) continue;
+    const expectedRating = startingRatingForExperience(profile.experienceLevel);
+    if (stats.rating === expectedRating) continue;
+    account.profile = { ...profile, stats: { ...stats, rating: expectedRating } };
+    changed.push(account);
+  }
+  if (changed.length && !(await persistAccounts(changed))) {
+    throw new Error('Não foi possível salvar a atualização de ratings iniciais.');
+  }
+  if (changed.length) console.info(`Updated starting ratings for ${changed.length} unplayed accounts`);
+}
+
 async function initializeAccountStore(): Promise<void> {
   if (usesSupabase) {
     const savedRecords: unknown[] = [];
@@ -97,6 +117,7 @@ async function initializeAccountStore(): Promise<void> {
       if (rows.length < pageSize) break;
     }
     restoreAccounts(savedRecords);
+    await updateUnplayedInitialRatings();
     console.info(`Account store ready: Supabase (${accounts.size} accounts loaded)`);
     return;
   }
@@ -106,12 +127,14 @@ async function initializeAccountStore(): Promise<void> {
   }
   try {
     restoreAccounts(JSON.parse(readFileSync(accountFile, 'utf8')));
-    console.info(`Account store ready: local file (${accounts.size} accounts loaded)`);
   } catch (error) {
     accountStorageReady = false;
     accountStorageCorrupt = true;
     console.error('Account file is unreadable; account changes are disabled to avoid overwriting existing data.', error);
+    return;
   }
+  await updateUnplayedInitialRatings();
+  console.info(`Account store ready: local file (${accounts.size} accounts loaded)`);
 }
 
 function persistAccounts(changedAccounts?: readonly AccountRecord[]): Promise<boolean> {
@@ -1003,4 +1026,3 @@ function shutdown(signal: string): void {
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
-
