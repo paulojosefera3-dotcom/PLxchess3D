@@ -2,6 +2,7 @@ import type { ChessMove, Square } from '../chess/types';
 import type { CreateAccountPayload } from '../auth/types';
 import type { ClientMessage, DrawClaim } from './types';
 import { NO_TIME_CONTROL, parseTimeControl } from '../chess/timeControls';
+import { isChessExperienceLevel } from '../auth/experience';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isClientId = (value: unknown): value is string => typeof value === 'string' && value.length >= 8 && value.length <= 128;
@@ -12,10 +13,12 @@ export function parseClientMessage(value: unknown): ClientMessage | null {
   switch (value.type) {
     case 'register': {
       if (!isRecord(value.account)) return null;
-      const { username, password, displayName, bio, avatar, sharePublicProfile } = value.account;
-      return [username, password, displayName, bio, avatar].every((field) => typeof field === 'string')
-        ? { type: 'register', account: { username, password, displayName, bio, avatar, sharePublicProfile: sharePublicProfile === true } as CreateAccountPayload } : null;
+      const { username, password, displayName, bio, avatar, sharePublicProfile, experienceLevel } = value.account;
+      return [username, password, displayName, bio, avatar].every((field) => typeof field === 'string') && isChessExperienceLevel(experienceLevel)
+        ? { type: 'register', account: { username, password, displayName, bio, avatar, sharePublicProfile: sharePublicProfile === true, experienceLevel } as CreateAccountPayload } : null;
     }
+    case 'experience-assessment': return isChessExperienceLevel(value.experienceLevel)
+      ? { type: 'experience-assessment', experienceLevel: value.experienceLevel } : null;
     case 'login': return typeof value.username === 'string' && typeof value.password === 'string' ? { type: 'login', username: value.username, password: value.password } : null;
     case 'resume-auth': return typeof value.token === 'string' ? { type: 'resume-auth', token: value.token } : null;
     case 'profile-update': {
@@ -56,3 +59,4 @@ export function parseClientMessage(value: unknown): ClientMessage | null {
     default: return null;
   }
 }
+

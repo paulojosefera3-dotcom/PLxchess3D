@@ -1,6 +1,7 @@
 import type { ChessMove, Color, Position } from '../chess/types';
 import type { CreateAccountPayload, EditablePlayerProfile, PlayerProfile } from '../auth/types';
 import type { TimeControlSettings } from '../chess/timeControls';
+import type { ChessExperienceLevel } from '../auth/experience';
 
 export type DrawClaim = 'threefold' | 'fifty';
 export interface FriendSummary { username: string; displayName: string; avatar: string; online: boolean }
@@ -11,6 +12,7 @@ export type ClientMessage =
   | { type: 'login'; username: string; password: string }
   | { type: 'resume-auth'; token: string }
   | { type: 'profile-update'; profile: EditablePlayerProfile }
+  | { type: 'experience-assessment'; experienceLevel: ChessExperienceLevel }
   | { type: 'logout' }
   | { type: 'friends-list' }
   | { type: 'friend-request'; username: string }
@@ -76,3 +78,4 @@ export interface MultiplayerRequest {
   move?: ChessMove;
   claim?: DrawClaim;
 }
+

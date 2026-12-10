@@ -10,6 +10,8 @@ import type { Color, Position } from '../src/chess/types';
 import { authorizeMove } from '../src/net/authority';
 import { parseClientMessage } from '../src/net/protocol';
 import type { ClientMessage, FriendSummary, ServerMessage } from '../src/net/types';
+import type { ChessExperienceLevel } from '../src/auth/experience';
+import { isChessExperienceLevel, startingRatingForExperience } from '../src/auth/experience';
 import type { EditablePlayerProfile, PlayerProfile } from '../src/auth/types';
 import { NO_TIME_CONTROL, type TimeControlSettings } from '../src/chess/timeControls';
 
@@ -327,8 +329,9 @@ async function handleAuthentication(socket: WebSocket, message: Extract<ClientMe
     const salt = randomBytes(16).toString('hex');
     const profile: PlayerProfile = {
       username, displayName: accountInput.displayName.trim(), bio: accountInput.bio.trim(), avatar: accountInput.avatar,
+      experienceLevel: accountInput.experienceLevel,
       sharePublicProfile: accountInput.sharePublicProfile,
-      stats: { wins: 0, losses: 0, draws: 0, rating: 1200 }, history: [],
+      stats: { wins: 0, losses: 0, draws: 0, rating: startingRatingForExperience(accountInput.experienceLevel) }, history: [],
     };
     const account: AccountRecord = { username, salt, passwordHash: hashPassword(accountInput.password, salt).toString('hex'), sessionHashes: [], profile, friends: [], incomingRequests: [], outgoingRequests: [] };
     accounts.set(key, account);
@@ -376,6 +379,29 @@ async function updateProfile(socket: WebSocket, fields: EditablePlayerProfile): 
   updateRoomProfiles(account.username.toLowerCase());
   send(socket, { type: 'profile-saved', profile: account.profile });
   refreshFriendNetwork(account.username.toLowerCase());
+}
+
+async function setExperienceAssessment(socket: WebSocket, level: ChessExperienceLevel): Promise<void> {
+  const account = accountForSocket(socket);
+  if (!account) { send(socket, { type: 'auth-error', message: 'Entre na sua conta para ajustar seu rating inicial.' }); return; }
+  if (account.profile.experienceLevel) { send(socket, { type: 'profile-saved', profile: account.profile }); return; }
+  if (!isChessExperienceLevel(level)) { send(socket, { type: 'error', message: 'Escolha uma opção de experiência válida.' }); return; }
+  const stats = account.profile.stats;
+  const alreadyPlayed = account.profile.history.length > 0 || stats.wins + stats.losses + stats.draws > 0;
+  if (alreadyPlayed) { send(socket, { type: 'error', message: 'Seu rating atual foi preservado porque seu histórico já contém partidas.' }); return; }
+
+  const previous = account.profile;
+  account.profile = {
+    ...previous,
+    experienceLevel: level,
+    stats: { ...previous.stats, rating: startingRatingForExperience(level) },
+  };
+  if (!(await persistAccounts([account]))) {
+    account.profile = previous;
+    send(socket, { type: 'error', message: 'Não foi possível salvar seu nível agora. Tente novamente.' });
+    return;
+  }
+  send(socket, { type: 'profile-saved', profile: account.profile });
 }
 
 async function requestFriend(socket: WebSocket, requestedUsername: string): Promise<void> {
@@ -674,7 +700,7 @@ function finishGame(room: Room, reason: string, winner: Color | null): void {
   cleanup.unref();
 }
 
-function handleRoomMessage(socket: WebSocket, message: Exclude<ClientMessage, { type: 'register' | 'login' | 'resume-auth' | 'profile-update' | 'logout' | 'create-room' | 'join-room' | 'matchmake' | 'resume' }>): void {
+function handleRoomMessage(socket: WebSocket, message: Exclude<ClientMessage, { type: 'register' | 'login' | 'resume-auth' | 'profile-update' | 'experience-assessment' | 'logout' | 'create-room' | 'join-room' | 'matchmake' | 'resume' }>): void {
   const entry = socketPlayers.get(socket);
   if (!entry) { send(socket, { type: 'rejected', reason: 'Entre em uma sala antes de jogar.' }); return; }
   const room = rooms.get(entry.roomCode);
@@ -749,6 +775,7 @@ async function handleMessage(socket: WebSocket, raw: unknown): Promise<void> {
   if (!message) { send(socket, { type: 'error', message: 'Mensagem ou parâmetros inválidos.' }); return; }
   if (message.type === 'register' || message.type === 'login' || message.type === 'resume-auth') { await handleAuthentication(socket, message); return; }
   if (message.type === 'profile-update') { await updateProfile(socket, message.profile); return; }
+  if (message.type === 'experience-assessment') { await setExperienceAssessment(socket, message.experienceLevel); return; }
   if (message.type === 'logout') { if (socketPlayers.has(socket)) leaveRoom(socket); await logout(socket); return; }
   if (message.type === 'friends-list') { sendFriendsData(socket); return; }
   if (message.type === 'friend-request') { await requestFriend(socket, message.username); return; }

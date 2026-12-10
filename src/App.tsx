@@ -8,6 +8,7 @@ import { useLearningStore } from './store/useLearningStore';
 import { HubPage, DAILY_PUZZLE } from './ui/HubPages';
 import type { AppPage, LocalGameMode } from './ui/navigation';
 import { NO_TIME_CONTROL, type TimeControlSettings } from './chess/timeControls';
+import { FirstLoginExperienceModal } from './auth/FirstLoginExperienceModal';
 
 const SceneCanvas = lazy(() => import('./scene/SceneCanvas').then((module) => ({ default: module.SceneCanvas })));
 
@@ -76,6 +77,7 @@ export default function App() {
     {storageNotice && <aside className="storage-notice" role="status"><span>{storageNotice}</span><button type="button" aria-label="Fechar aviso" onClick={() => setStorageNotice('')}>×</button></aside>}
     <HubPage page={page} navigate={navigate} startGame={startGame} startPuzzle={startPuzzle} gameView={gameView} />
     <PromotionModal />
+    <FirstLoginExperienceModal />
     <OnlineBridge />
   </div>;
 }

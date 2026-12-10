@@ -7,6 +7,8 @@ import { multiplayerTransport } from '../net/WebSocketTransport';
 import { useMultiplayerStore } from '../net/multiplayerStore';
 import { requestMultiplayerAction } from '../net/commandBus';
 import { PlayerAvatar } from './PlayerAvatar';
+import { ExperienceLevelChooser } from '../auth/ExperienceLevelChooser';
+import { isChessExperienceLevel, type ChessExperienceLevel } from '../auth/experience';
 
 type FormMode = 'login' | 'register';
 type RegisterStep = 1 | 2;
@@ -31,6 +33,7 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [sharePublicProfile, setSharePublicProfile] = useState(false);
+  const [experienceLevel, setExperienceLevel] = useState<ChessExperienceLevel | ''>('');
 
   useEffect(() => {
     setFormMode(initialMode);
@@ -54,12 +57,17 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
       setNotice('');
       return;
     }
+    if (formMode === 'register' && registerStep === 2 && !isChessExperienceLevel(experienceLevel)) {
+      setNotice('Escolha seu nível de experiência para definir o rating inicial.');
+      return;
+    }
     if (status !== 'connected') { setNotice('Conecte-se ao servidor para entrar ou criar sua conta.'); return; }
     setBusy(true); setNotice(''); setUploadError('');
     useMultiplayerStore.getState().update({ error: null, message: '' });
     if (formMode === 'login') multiplayerTransport.login(username, password);
     else {
-      const account: CreateAccountPayload = { username: username.trim(), password, displayName: displayName.trim(), bio: bio.trim(), avatar, sharePublicProfile };
+      if (!isChessExperienceLevel(experienceLevel)) return;
+      const account: CreateAccountPayload = { username: username.trim(), password, displayName: displayName.trim(), bio: bio.trim(), avatar, sharePublicProfile, experienceLevel };
       multiplayerTransport.register(account);
     }
     window.setTimeout(() => setBusy(false), 1800);
@@ -94,12 +102,13 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
   return <section className="account-card" aria-label={profile ? 'Editar perfil' : 'Conta de jogador'}>
     <div className="account-form-heading"><span className="eyebrow">{profile ? 'EDITAR PERFIL' : 'CONTA DE JOGADOR'}</span><strong>{profile ? 'Sua identidade na arena' : formMode === 'register' ? 'Entre para jogar online' : 'Boas-vindas de volta'}</strong></div>
     {!profile && !compact && <div className="auth-tabs"><button type="button" className={formMode === 'register' ? 'tab-active' : ''} onClick={() => { setFormMode('register'); setRegisterStep(1); }}>Criar conta</button><button type="button" className={formMode === 'login' ? 'tab-active' : ''} onClick={() => setFormMode('login')}>Entrar</button></div>}
-    {!profile && formMode === 'register' && <ol className="auth-progress" aria-label="Etapas da criação de conta"><li className={registerStep === 1 ? 'active' : 'complete'}><span>1</span>Conta</li><li className={registerStep === 2 ? 'active' : ''}><span>2</span>Perfil</li></ol>}
+    {!profile && formMode === 'register' && <ol className="auth-progress" aria-label="Etapas da criação de conta"><li className={registerStep === 1 ? 'active' : 'complete'}><span>1</span>Conta</li><li className={registerStep === 2 ? 'active' : ''}><span>2</span>Nível e perfil</li></ol>}
     <form className="account-form" onSubmit={profile ? saveProfile : submitAuth}>
       {!profile && (formMode === 'login' || registerStep === 1) && <label>Nome de usuário<input autoComplete="username" minLength={3} maxLength={20} pattern="[A-Za-z0-9_]+" required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="3–20 letras, números ou _" /></label>}
       {!profile && (formMode === 'login' || registerStep === 1) && <label>Senha<input type="password" autoComplete={formMode === 'register' ? 'new-password' : 'current-password'} minLength={8} maxLength={128} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Mínimo de 8 caracteres" /></label>}
       {!profile && formMode === 'register' && registerStep === 1 && <label>Confirme sua senha<input type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Digite a senha novamente" /></label>}
       {(formMode === 'register' && registerStep === 2 || Boolean(profile)) && <>
+        {!profile && <ExperienceLevelChooser value={experienceLevel} onChange={setExperienceLevel} />}
         <label>Apelido exibido<input maxLength={28} minLength={2} required value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Como os rivais verão você" /></label>
         <label>Bio curta<textarea maxLength={160} rows={2} value={bio} onChange={(event) => setBio(event.target.value)} placeholder="Uma frase sobre seu estilo de jogo" /></label>
         <div className="avatar-picker"><span>Foto e insígnia</span><div className="avatar-editor-preview"><PlayerAvatar avatar={avatar} size="hero" /><div><strong>{avatar.startsWith('data:image/') ? 'Sua foto de perfil' : PRESET_AVATARS.find((item) => avatar === presetAvatar(item.id))?.label ?? 'Cavaleiro'}</strong><small>A imagem é recortada em quadrado, otimizada e salva para carregar rápido.</small></div></div><div className="avatar-options">{PRESET_AVATARS.map((preset) => <button type="button" key={preset.id} aria-label={preset.label} aria-pressed={avatar === presetAvatar(preset.id)} className={avatar === presetAvatar(preset.id) ? 'avatar-selected' : ''} style={{ '--avatar-hue': preset.hue } as CSSProperties} onClick={() => setAvatar(presetAvatar(preset.id))}>{preset.glyph}</button>)}
@@ -114,3 +123,4 @@ export function AccountPanel({ initialMode = 'register', compact = false }: Acco
     </form>
   </section>;
 }
+

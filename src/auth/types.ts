@@ -1,4 +1,5 @@
 import type { Color } from '../chess/types';
+import type { ChessExperienceLevel } from './experience';
 
 export interface PlayerStats { wins: number; losses: number; draws: number; rating: number }
 export interface MatchHistoryEntry {
@@ -15,13 +16,15 @@ export interface PlayerProfile {
   displayName: string;
   bio: string;
   avatar: string;
+  /** Missing on accounts created before experience-based starting ratings. */
+  experienceLevel?: ChessExperienceLevel;
   /** Opt-in: only display name and avatar may be shown to opponents. */
   sharePublicProfile?: boolean;
   stats: PlayerStats;
   history: MatchHistoryEntry[];
 }
 export type EditablePlayerProfile = Pick<PlayerProfile, 'displayName' | 'bio' | 'avatar'> & { sharePublicProfile: boolean };
-export interface CreateAccountPayload extends EditablePlayerProfile { username: string; password: string }
+export interface CreateAccountPayload extends EditablePlayerProfile { username: string; password: string; experienceLevel: ChessExperienceLevel }
 export interface AuthResult { profile: PlayerProfile; token: string }
 export interface OnlinePlayerProfiles { w: PlayerProfile | null; b: PlayerProfile | null }
 export interface GameOutcome { reason: string; winner: Color | null }
@@ -36,3 +39,4 @@ export const PRESET_AVATARS = [
 ] as const;
 
 export const presetAvatar = (id: string): string => `preset:${id}`;
+
